@@ -1,11 +1,40 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { report } from '../src/features/calibration/agreement.ts'
+import { comparisonHighlights } from '../src/features/calibration/highlights.ts'
 
 const tag = (start, end, label = 'NAME') => ({ start, end, label })
 const original = [tag(0, 2), tag(3, 6)]
 const item = (...sets) => ({ original, answers: sets.map(annotations => ({ annotations })) })
 const compare = (...sets) => report([item(...sets)], sets.map((_, i) => String(i)))
+
+test('comparison preserves shared tags and marks relabelled or missing tags across submissions', () => {
+  const source = { text: 'An Bao Mai', tags: [...original, tag(7, 10)] }
+  const changed = { text: source.text, tags: [tag(0, 2), tag(3, 6, 'ORG')] }
+  const result = comparisonHighlights(source, [source, changed])
+  assert.deepEqual([...result.original.common], [source.tags[0]])
+  assert.deepEqual([...result.options[0].common], [source.tags[0]])
+  assert.deepEqual([...result.options[1].common], [changed.tags[0]])
+  assert.deepEqual(result.original.ranges, [])
+})
+
+test('separate edits and emoji offsets keep unchanged tags aligned', () => {
+  const source = { text: 'An at home', tags: [tag(0, 2)] }
+  const answer = { text: '😊 An at work', tags: [tag(3, 5)] }
+  const result = comparisonHighlights(source, [answer])
+  assert.ok(result.original.common.has(source.tags[0]))
+  assert.ok(result.options[0].common.has(answer.tags[0]))
+  assert.deepEqual(result.options[0].ranges[0], { start: 0, end: 3 })
+  assert.ok(result.original.ranges.every(r => r.start >= 6))
+  assert.ok(result.options[0].ranges.slice(1).every(r => r.start >= 9))
+})
+
+test('a changed tag value is different even when its offsets and label match', () => {
+  const result = comparisonHighlights({ text: 'An', tags: [tag(0, 2)] }, [{ text: 'Bo', tags: [tag(0, 2)] }])
+  assert.equal(result.options[0].common.size, 0)
+  assert.deepEqual(result.original.ranges, [{ start: 0, end: 2 }])
+  assert.deepEqual(result.options[0].ranges, [{ start: 0, end: 2 }])
+})
 
 test('agreement ignores tag order, ids and attribution, without rewarding zero corrections', () => {
   const result = compare(original, [{ ...original[1], id: 'other' }, original[0]])

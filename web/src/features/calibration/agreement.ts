@@ -138,7 +138,6 @@ export function report(items: Item[], members: string[]) {
     const different = groups.some(g => g.text !== groups[0].text)
     const conflicts = new Set<string>()
     const labels = new Set<string>()
-    const common = new Set(different ? [] : groups[0].tags.map(key).filter(k => [...answers.values()].every(answer => answer.keys.has(k))))
     const values: (number | null)[] = []
     let hasCorrections = false
     const scores = pairs.map(pair => {
@@ -182,7 +181,7 @@ export function report(items: Item[], members: string[]) {
       return score({ total, matches }) ?? 1
     })
     if (groups.length === 1) for (const tag of groups[0].tags) labels.add(tag.label)
-    return { item, groups, common, conflicts: [...conflicts], labels: [...labels], edited, different,
+    return { item, groups, conflicts: [...conflicts], labels: [...labels], edited, different,
       hasCorrections, agreement: mean(scores), value: mean(values) }
   })
   const pairScores = pairs.map(p => ({

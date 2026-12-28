@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, Check, ChevronLeft, ChevronRight, CircleCheck, Database, LockKeyhole, PencilLine } from 'lucide-react'
 import { sameDraft } from '../annotations/editor'
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,7 @@ import { SampleDialog } from '../review/SampleDialog'
 import { ReviewerId } from '../review/ReviewerId'
 import { sampleNumber, type Annotation, type Draft } from '../review/model'
 import { key, type Row, type Item } from './agreement'
+import { comparisonHighlights } from './highlights'
 
 export type DecisionProps = {
   userId: string
@@ -20,34 +21,43 @@ export type DecisionProps = {
   resolve: (item: Item, draft: Draft, note: string, done?: () => void) => void
 }
 
-function TaggedText({ text, tags, common }: { text: string; tags: Annotation[]; common?: Set<string> }) {
-  const sorted = [...tags].sort((a, b) => a.start - b.start)
-  return <article className="text-lg leading-loose whitespace-pre-wrap wrap-anywhere">
-    {sorted.map((tag, i) => <Fragment key={key(tag)}>
-      {text.slice(sorted[i - 1]?.end ?? 0, tag.start)}
-      {common?.has(key(tag)) ? <span className="text-muted-foreground">{tag.value}</span> :
-        <mark className="border-b-2 border-teal-600 bg-teal-50 text-teal-950">{tag.value}
-          <sup className="ml-1 text-xs font-semibold text-teal-800">{tag.label}</sup>
-        </mark>}
-    </Fragment>)}
-    {text.slice(sorted.at(-1)?.end ?? 0)}
-  </article>
-}
+type Highlights = ReturnType<typeof comparisonHighlights>['original']
 
-function TextChange({ before, after }: { before: string; after: string }) {
-  if (before === after) return null
-  const a = Array.from(before)
-  const b = Array.from(after)
-  let start = 0
-  let end = 0
-  while (start < a.length && a[start] === b[start]) start++
-  while (end < Math.min(a.length, b.length) - start && a.at(-1 - end) === b.at(-1 - end)) end++
-  return <p className="text-sm wrap-anywhere whitespace-pre-wrap">
-    <strong>Text edited</strong> · {start > 16 && '…'}{a.slice(Math.max(0, start - 16), start).join('')}
-    <del className="bg-red-100 text-red-900">{a.slice(start, a.length - end).join('')}</del>
-    <ins className="bg-green-100 text-green-900">{b.slice(start, b.length - end).join('')}</ins>
-    {a.slice(a.length - end, a.length - end + 16).join('')}{end > 16 && '…'}
-  </p>
+function TaggedText({ text, tags, highlights, original }: {
+  text: string; tags: Annotation[]; highlights?: Highlights; original?: boolean
+}) {
+  const sorted = [...tags].sort((a, b) => a.start - b.start)
+  function segment(start: number, end: number) {
+    if (!highlights?.ranges.length) return text.slice(start, end)
+    const parts = []
+    for (const range of highlights.ranges) {
+      if (start >= end || range.start >= end) break
+      if (range.end <= start) continue
+      const from = Math.max(start, range.start)
+      const to = Math.min(end, range.end)
+      const value = text.slice(from, to)
+      parts.push(text.slice(start, from), original
+        ? <del key={from} className="bg-rose-100 text-rose-950 decoration-rose-600">{value}</del>
+        : <ins key={from} className="bg-blue-100 text-blue-950 decoration-blue-600 underline-offset-2">{value}</ins>)
+      start = to
+    }
+    return [...parts, text.slice(start, end)]
+  }
+
+  return <article className="text-lg leading-loose whitespace-pre-wrap wrap-anywhere">
+    {sorted.map((tag, i) => {
+      const changed = highlights && !highlights.common.has(tag)
+      return <Fragment key={key(tag)}>
+        {segment(sorted[i - 1]?.end ?? 0, tag.start)}
+        <mark title={changed ? 'Tag difference' : undefined} className={changed
+          ? 'border-b-2 border-dashed border-amber-600 bg-amber-100 text-amber-950'
+          : 'border-b-2 border-teal-600 bg-teal-50 text-teal-950'}>
+          {segment(tag.start, tag.end)}<sup className="ml-1 text-xs font-semibold">{tag.label}</sup>
+        </mark>
+      </Fragment>
+    })}
+    {segment(sorted.at(-1)?.end ?? 0, text.length)}
+  </article>
 }
 
 export function Comparison({ row, rows, select, userId, labels, editable, busy, error, reset, resolve, apply, accept }: DecisionProps & {
@@ -55,7 +65,6 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
 }) {
   const { item } = row
   const [group, setGroup] = useState(true)
-  const [diff, setDiff] = useState(false)
   const [note, setNote] = useState('')
   const [choice, choose] = useState<Draft & { source?: string }>()
   const [editing, edit] = useState(false)
@@ -63,9 +72,12 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
   const panel = useRef<HTMLElement>(null)
   const answers = useRef<HTMLDivElement>(null)
   const position = rows.indexOf(row)
-  const options = group ? row.groups : row.groups.flatMap(g => g.reviewers.map(id => ({ ...g, reviewers: [id] })))
+  const highlights = useMemo(() => comparisonHighlights({ text: item.text, tags: item.original }, row.groups),
+    [item.text, item.original, row.groups])
+  const versions = row.groups.map((g, i) => ({ ...g, highlights: highlights.options[i] }))
+  const options = group ? versions : versions.flatMap(g => g.reviewers.map(id => ({ ...g, reviewers: [id] })))
   const original = { text: item.text, annotations: item.original }
-  const saved = item.decision && { text: item.decision_text ?? item.text, annotations: item.decision }
+  const saved = useMemo(() => item.decision && { text: item.decision_text ?? item.text, annotations: item.decision }, [item])
   const applied = item.applied_version != null
   const revising = revision !== undefined
   const stale = revising && revision !== item.decision_version
@@ -74,7 +86,10 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
   const showApply = !applied && (composing ? !!accept : !!saved)
   const final = composing ? choice : saved
   const dirty = composing && (note.trim() !== (item.note ?? '') || !!choice && (!saved || !sameDraft(choice, saved)))
-  const common = diff ? row.common : undefined
+  const preview = useMemo(() => final ? comparisonHighlights(
+    { text: item.current_sample?.text ?? item.text, tags: item.current_sample?.annotations ?? item.original },
+    [{ text: final.text, tags: final.annotations }],
+  ) : undefined, [final, item])
 
   function leave(next?: Row) {
     if (!busy && (!dirty || window.confirm('Discard your unsaved decision?'))) select(next?.item.sample_index)
@@ -117,16 +132,20 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
       <div ref={answers} className="min-w-0 scroll-mt-4">
         <div className="flex flex-wrap gap-x-4 gap-y-2 pb-3 text-sm">
           <label><input type="checkbox" checked={group} onChange={() => setGroup(!group)} /> Group identical answers</label>
-          {!row.different && <label><input type="checkbox" checked={diff} onChange={() => setDiff(!diff)} /> Show differences only</label>}
+          <span className="border-b-2 border-dashed border-amber-600 bg-amber-100 px-1 text-amber-950">Tag difference</span>
+          {(row.edited || (final && final.text !== (item.current_sample?.text ?? item.text))) && <>
+            <span className="bg-blue-100 px-1 text-blue-950">Added text</span>
+            <span className="bg-rose-100 px-1 text-rose-950">Removed text</span>
+          </>}
         </div>
         <div className="divide-y rounded-lg border">
           <div className="space-y-2 bg-muted/60 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong>Original</strong>{answerButton('original', original, 'original')}
             </div>
-            <TaggedText text={item.text} tags={item.original} common={row.edited ? undefined : common} />
+            <TaggedText text={item.text} tags={item.original} highlights={highlights.original} original />
           </div>
-          {options.map(({ text, tags, reviewers }, i) => <div key={reviewers[0]} className="space-y-2 p-4">
+          {options.map(({ text, tags, reviewers, highlights }, i) => <div key={reviewers[0]} className="space-y-2 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong>Option {i + 1} <span className="font-normal text-muted-foreground">· {reviewers.length}/{Object.keys(item.answers).length}</span></strong>
               {answerButton('option ' + (i + 1), { text, annotations: tags }, reviewers[0])}
@@ -134,8 +153,7 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
             <div className="flex flex-wrap gap-x-3 text-sm text-muted-foreground wrap-anywhere">
               {reviewers.map(id => <ReviewerId key={id} id={id} userId={userId} />)}
             </div>
-            <TextChange before={item.text} after={text} />
-            <TaggedText text={text} tags={tags} common={common} />
+            <TaggedText text={text} tags={tags} highlights={highlights} />
           </div>)}
         </div>
       </div>
@@ -152,8 +170,7 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
             </span>
           </div>
           {final ? <div className="space-y-2 rounded-md bg-teal-50/60 p-3">
-            <TextChange before={item.text} after={final.text} />
-            <TaggedText text={final.text} tags={final.annotations} />
+            <TaggedText text={final.text} tags={final.annotations} highlights={preview?.options[0]} />
           </div> : <p>{composing ? 'Choose an answer or edit the original text and tags to create your own version.'
             : 'No final decision yet for this sample.'}</p>}
           {error && !stale && <p role="alert" className="text-destructive">{error}</p>}
@@ -211,7 +228,7 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
         {showApply && apply && <div className="space-y-3 border-t bg-muted/50 p-4">
           {item.current_sample ? <>
             <h3 className="flex items-center gap-2 font-semibold"><Database size={17} />Current dataset · v{item.current_sample.version}</h3>
-            <TaggedText text={item.current_sample.text} tags={item.current_sample.annotations} />
+            <TaggedText text={item.current_sample.text} tags={item.current_sample.annotations} highlights={preview?.original} original />
             <p className="text-sm">Applying replaces the dataset text and tags, marks the sample completed and locks this decision.</p>
             <Button className="w-full" disabled={busy || stale || !final} onClick={() => {
               if (!window.confirm('Replace dataset sample ' + sampleNumber(item.sample_index) + ' (v' + item.current_sample!.version +
