@@ -4,6 +4,7 @@ declare
   owner_id uuid := gen_random_uuid();
   reviewer uuid := gen_random_uuid();
   other_id uuid := gen_random_uuid();
+  unassigned_id uuid := gen_random_uuid();
   project uuid;
   run public.import_runs;
   rid uuid;
@@ -13,11 +14,12 @@ declare
   before_samples jsonb;
   before_events bigint;
 begin
-  insert into auth.users(id) values(owner_id),(reviewer),(other_id);
+  insert into auth.users(id) values(owner_id),(reviewer),(other_id),(unassigned_id);
   project := private.bootstrap_project(owner_id,'Calibration');
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   set local role authenticated;
   perform set_project_member(project,reviewer,'reviewer');
+  perform set_project_member(project,unassigned_id,'reviewer');
   perform set_project_member(project,other_id,'viewer');
   run := begin_dataset_import(project,'training',repeat('c',64),2);
   perform import_sample_batch(run.id,run.file_sha256,0,'[
@@ -46,6 +48,10 @@ begin
     raise exception 'partial subset';
   exception when raise_exception then assert sqlerrm like 'Only 1%'; end;
   perform configure_calibration(run.dataset_id,'Test','',1,'{NAME}','{}',members,true,rid);
+  perform set_config('request.jwt.claim.sub',unassigned_id::text,true);
+  assert calibration_rounds(project)='[]'::jsonb;
+  assert calibration_items(rid)='[]'::jsonb;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
   assert calibration_items(rid)->0->>'text'='An';
   begin
     perform advance_calibration(rid,'submit');
@@ -87,6 +93,9 @@ begin
     perform advance_calibration(rid,'close');
     raise exception 'unresolved round closed';
   exception when raise_exception then assert sqlerrm like 'Resolve all%'; end;
+  perform set_config('request.jwt.claim.sub',unassigned_id::text,true);
+  assert calibration_rounds(project)='[]'::jsonb;
+  assert calibration_items(rid)='[]'::jsonb;
   perform set_config('request.jwt.claim.sub',reviewer::text,true);
   begin
     perform save_calibration(rid,0,original,0,true,'decision');
@@ -98,6 +107,17 @@ begin
   assert calibration_items(rid)->0->'answers'=saved;
   assert calibration_items(rid)->0->>'note'='decision';
   assert calibration_rounds(project)->0->>'phase'='closed';
+  perform set_config('request.jwt.claim.sub',unassigned_id::text,true);
+  assert calibration_rounds(project)->0->>'id'=rid::text, 'Unassigned reviewer should see the closed round';
+  assert calibration_items(rid)->0->'answers'=saved;
+  assert calibration_items(rid)->0->>'note'='decision';
+  assert calibration_items(rid)->0->'current_sample'='null'::jsonb;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  perform set_project_member(project,unassigned_id,'viewer');
+  perform set_config('request.jwt.claim.sub',unassigned_id::text,true);
+  assert calibration_rounds(project)='[]'::jsonb;
+  assert calibration_items(rid)='[]'::jsonb;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
   assert (select jsonb_agg(jsonb_build_array(text,annotations,version,review_status,locked_by) order by sample_index)
     from samples)=before_samples;
   assert (select count(*) from audit_events)=before_events;

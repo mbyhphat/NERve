@@ -64,7 +64,9 @@ export function Calibration({ userId }: { userId: string }) {
       : round ? <RoundView key={round.id + round.phase} round={round} userId={userId} admin={admin} />
       : id ? <Empty title="Round unavailable">Go back to the round list.</Empty>
       : !rounds.data.length ? <Empty title="No calibration rounds">
-        {admin ? 'Create a round to compare independent reviews of the same samples.' : 'Rounds assigned to you will appear here.'}
+        {admin ? 'Create a round to compare independent reviews of the same samples.'
+          : project.role === 'reviewer' ? 'Your assigned rounds and all closed rounds will appear here.'
+          : 'Only reviewers, admins and owners can view calibration rounds.'}
       </Empty> : <div className="divide-y">
         {rounds.data.map(r => <section key={r.id} className="flex flex-wrap items-center gap-6 py-6 first:pt-0">
           <div className="flex-1 min-w-48 grid gap-3 wrap-anywhere">
