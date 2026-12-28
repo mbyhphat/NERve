@@ -122,9 +122,13 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
         p_round: round.id, p_index: item.sample_index, p_version: item.answers[userId]?.version ?? 0,
         p_annotations: draft.annotations.map(({ start, end, label, value }) => ({ start, end, label, value })),
         p_decision: !active, p_note: note ?? '', p_text: draft.text,
+        ...(!active && { p_decision_version: item.decision_version }),
       })
       if (error) throw error
       return data as Annotation[]
+    },
+    onError: () => {
+      if (!active) return client.invalidateQueries({ queryKey })
     },
     onSuccess: async (tags, { item, draft }) => {
       if (!active) return client.invalidateQueries({ queryKey })
@@ -143,6 +147,7 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
     mutationFn: async (item: Item) => {
       const { error } = await supabase.rpc('apply_calibration_decision', {
         p_round: round.id, p_index: item.sample_index, p_version: item.current_sample!.version,
+        p_decision_version: item.decision_version,
       })
       if (error) throw error
     },
@@ -162,9 +167,9 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
   return <div className="stack">
     <section className="space-y-3 wrap-anywhere">
       <div className="flex flex-wrap gap-3 items-center">
-        <h2>{round.name}</h2><span className="font-medium text-primary">{phases[round.phase]}</span>
+        <h2>{round.name}</h2><span className="font-semibold text-link">{phases[round.phase]}</span>
       </div>
-      <p>{round.dataset} · {round.size} samples · {active ? round.participants.length + ' participants' :
+      <p>{round.dataset} · {round.size} {round.size === 1 ? 'sample' : 'samples'} · {active ? round.participants.length + ' participants' :
         round.submitted.length + ' submissions'}{round.blind && ' · Blind annotation'}</p>
       {round.instructions && <p className="whitespace-pre-wrap border-l-2 border-primary pl-3">{round.instructions}</p>}
       {active && <Progress round={round} userId={userId} />}

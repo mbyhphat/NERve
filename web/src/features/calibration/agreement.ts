@@ -24,6 +24,7 @@ export type Item = {
   answers: Record<string, { annotations: Annotation[]; version: number; edited_text: string | null }>
   decision: Annotation[] | null
   decision_text: string | null
+  decision_version: number
   current_sample: (Draft & { version: number }) | null
   applied_version: number | null
   note: string | null

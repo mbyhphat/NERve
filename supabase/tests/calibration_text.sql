@@ -46,37 +46,60 @@ begin
     perform apply_calibration_decision(rid,0,v);
     raise exception 'missing decision applied';
   exception when raise_exception then assert sqlerrm='invalid_sample_action'; end;
-  perform save_calibration(rid,0,tags,0,true,'test','Bo');
+  perform save_calibration(rid,0,'[]',0,true,'first');
+  assert calibration_items(rid)->0->>'decision_version'='1';
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  begin
+    perform save_calibration(rid,0,tags,0,true,'test','Bo',1);
+    raise exception 'reviewer edited a decision';
+  exception when raise_exception then assert sqlerrm='not_allowed'; end;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  perform save_calibration(rid,0,tags,0,true,'test','Bo',1);
+  assert calibration_items(rid)->0->>'decision_version'='2';
   assert calibration_items(rid)->0->>'decision_text'='Bo';
+  assert calibration_items(rid)->0->>'note'='test';
+  assert calibration_items(rid)->0->'decision'->0->>'value'='Bo';
+  begin
+    perform save_calibration(rid,0,'[]',0,true,'stale',null,1);
+    raise exception 'stale decision overwrote revision';
+  exception when raise_exception then assert sqlerrm='stale_decision'; end;
+  begin
+    perform apply_calibration_decision(rid,0,v,1);
+    raise exception 'unseen revision applied';
+  exception when raise_exception then assert sqlerrm='stale_decision'; end;
   assert (calibration_items(rid)->0->'current_sample'->>'version')::integer=v;
   assert (select text='An' and version=v from samples where id=sid);
   perform advance_calibration(rid,'close');
+  begin
+    perform save_calibration(rid,0,'[]',0,true,'closed',null,2);
+    raise exception 'closed decision edited';
+  exception when raise_exception then assert sqlerrm='not_allowed'; end;
   perform set_config('request.jwt.claim.sub',reviewer::text,true);
   assert calibration_items(rid)->0->'current_sample'='null'::jsonb;
   begin
-    perform apply_calibration_decision(rid,0,v);
+    perform apply_calibration_decision(rid,0,v,2);
     raise exception 'reviewer applied decision';
   exception when raise_exception then assert sqlerrm='not_allowed'; end;
   taken := open_sample(run.dataset_id,sid);
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   begin
-    perform apply_calibration_decision(rid,0,v);
+    perform apply_calibration_decision(rid,0,v,2);
     raise exception 'edit lock ignored';
   exception when raise_exception then assert sqlerrm='sample_busy'; end;
   perform set_config('request.jwt.claim.sub',reviewer::text,true);
   perform save_sample(sid,(taken->>'lock_token')::uuid,v,'Other','[]');
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   begin
-    perform apply_calibration_decision(rid,0,v);
+    perform apply_calibration_decision(rid,0,v,2);
     raise exception 'stale preview accepted';
   exception when raise_exception then assert sqlerrm='stale_version'; end;
   v := manage_sample(sid,v+1,'approve');
   begin
-    perform apply_calibration_decision(rid,0,v);
+    perform apply_calibration_decision(rid,0,v,2);
     raise exception 'approval ignored';
   exception when raise_exception then assert sqlerrm='sample_approved'; end;
   v := manage_sample(sid,v,'unlock');
-  assert apply_calibration_decision(rid,0,v)=v+1;
+  assert apply_calibration_decision(rid,0,v,2)=v+1;
   assert (select text='Bo' and version=v+1 and annotations->0->>'value'='Bo'
     and completed_by=owner_id and locked_by is null from samples where id=sid);
   assert exists(select from audit_events where sample_id=sid and actor_id=owner_id and action='completed');
@@ -86,5 +109,21 @@ begin
     perform apply_calibration_decision(rid,0,v+1);
     raise exception 'decision applied twice';
   exception when raise_exception then assert sqlerrm='invalid_sample_action'; end;
+
+  rid := configure_calibration(run.dataset_id,'Apply during discussion','',1,'{}','{0}',array[owner_id,reviewer],true);
+  perform save_calibration(rid,0,'[]',0);
+  perform advance_calibration(rid,'submit');
+  perform set_config('request.jwt.claim.sub',reviewer::text,true);
+  perform save_calibration(rid,0,'[]',0);
+  perform advance_calibration(rid,'submit');
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  perform advance_calibration(rid,'discuss');
+  perform save_calibration(rid,0,'[]',0,true,'saved');
+  perform apply_calibration_decision(rid,0,v+1);
+  begin
+    perform save_calibration(rid,0,'[]',0,true,'too late',null,1);
+    raise exception 'applied decision edited during discussion';
+  exception when raise_exception then assert sqlerrm='invalid_sample_action'; end;
+  assert calibration_items(rid)->0->>'note'='saved';
 end $test$;
 rollback;

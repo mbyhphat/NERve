@@ -20,6 +20,7 @@ const hints: Record<string, string> = {
   sample_unavailable: 'This sample is locked or no longer available.',
   lock_required: 'Your editing session has expired. Reopen the sample to continue.',
   stale_version: 'This sample has changed. Reload it to see the latest version.',
+  stale_decision: 'Another admin updated this decision. Review the latest version before continuing.',
   invalid_credentials: 'Check your email address and password.',
   PGRST205: 'The workspace schema is unavailable. Check the Supabase project and V2 migrations.',
 }

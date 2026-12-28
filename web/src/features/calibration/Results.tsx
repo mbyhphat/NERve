@@ -78,10 +78,10 @@ export function Results(props: DecisionProps & { items: Row['item'][]; members: 
         {!summary.rows.some(r => r.item.decision) && <p>No decisions recorded yet.</p>}
         {summary.rows.filter(r => r.item.decision).map(r =>
           <div key={r.item.sample_index} className="border-t pt-3 space-y-1 wrap-anywhere">
-            <button className="text-primary font-medium hover:underline" onClick={() => {
+            <button className="text-link font-medium underline underline-offset-4" onClick={() => {
               changeTab('Samples')
               select(r.item.sample_index)
-            }}>{sampleNumber(r.item.sample_index)}{r.item.decision_text && ' · Text edited'}
+            }}>View decision {sampleNumber(r.item.sample_index)}{r.item.decision_text && ' · Text edited'}
               {r.labels.length > 0 && ' · ' + r.labels.join(', ')}</button>
             {r.item.applied_version != null && <span> · Applied to dataset · v{r.item.applied_version}</span>}
             <p className="whitespace-pre-wrap">{r.item.note || 'No note'}</p>
@@ -113,13 +113,13 @@ export function Results(props: DecisionProps & { items: Row['item'][]; members: 
         <Table>
           <Head columns={['Sample', 'Annotation', 'Label + value', 'Conflict', 'Status']} />
           <TableBody>{rows.map(r => <TableRow key={r.item.sample_index}>
-            <TableCell><button className="font-medium text-primary underline underline-offset-4"
+            <TableCell><button className="font-medium text-link underline underline-offset-4"
               onClick={() => select(r.item.sample_index)}>{sampleNumber(r.item.sample_index)}</button>
               {r.edited && <span className="ml-2 rounded bg-muted px-2 py-1 text-xs">Text edited</span>}</TableCell>
             <TableCell>{percent(r.agreement)}</TableCell>
             <TableCell>{percent(r.value)}</TableCell>
             <TableCell className="whitespace-normal">{r.conflicts.join(', ') || '—'}</TableCell>
-            <TableCell className={state(r) === 'Unresolved' ? 'text-amber-800' : 'text-primary'}>{state(r)}</TableCell>
+            <TableCell className={state(r) === 'Unresolved' ? 'text-amber-800' : 'text-link'}>{state(r)}</TableCell>
           </TableRow>)}</TableBody>
         </Table>}
     </>}

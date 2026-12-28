@@ -464,12 +464,12 @@ export type Database = {
       save_calibration: {
         Args: {
           p_round: string; p_index: number; p_annotations: Json; p_version: number
-          p_decision?: boolean; p_note?: string; p_text?: string
+          p_decision?: boolean; p_note?: string; p_text?: string; p_decision_version?: number
         }
         Returns: Json
       }
       apply_calibration_decision: {
-        Args: { p_round: string; p_index: number; p_version: number }
+        Args: { p_round: string; p_index: number; p_version: number; p_decision_version?: number }
         Returns: number
       }
       add_project_labels: {
