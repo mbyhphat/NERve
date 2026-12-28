@@ -461,10 +461,14 @@ export type Database = {
       calibration_rounds: { Args: { p_project: string }; Returns: Json }
       calibration_items: { Args: { p_round: string }; Returns: Json }
       advance_calibration: { Args: { p_round: string; p_action: string }; Returns: undefined }
+      set_calibration_apply_access: {
+        Args: { p_round: string; p_reviewer: string; p_enabled: boolean }
+        Returns: undefined
+      }
       save_calibration: {
         Args: {
           p_round: string; p_index: number; p_annotations: Json; p_version: number
-          p_decision?: boolean; p_note?: string; p_text?: string; p_decision_version?: number
+          p_decision?: boolean; p_note?: string; p_text?: string; p_decision_version?: number; p_apply_version?: number
         }
         Returns: Json
       }

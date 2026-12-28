@@ -16,6 +16,7 @@ export type DecisionProps = {
   error: string
   reset: () => void
   apply?: (item: Item) => void
+  accept?: (item: Item, draft: Draft, note: string) => void
   resolve: (item: Item, draft: Draft, note: string, done?: () => void) => void
 }
 
@@ -49,7 +50,7 @@ function TextChange({ before, after }: { before: string; after: string }) {
   </p>
 }
 
-export function Comparison({ row, rows, select, userId, labels, editable, busy, error, reset, resolve, apply }: DecisionProps & {
+export function Comparison({ row, rows, select, userId, labels, editable, busy, error, reset, resolve, apply, accept }: DecisionProps & {
   row: Row; rows: Row[]; select: (index?: number) => void
 }) {
   const { item } = row
@@ -68,8 +69,9 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
   const applied = item.applied_version != null
   const revising = revision !== undefined
   const stale = revising && revision !== item.decision_version
-  const canEdit = editable && !applied
+  const canEdit = (editable || !!accept) && !applied
   const composing = canEdit && (!saved || revising)
+  const showApply = !applied && (composing ? !!accept : !!saved)
   const final = composing ? choice : saved
   const dirty = composing && (note.trim() !== (item.note ?? '') || !!choice && (!saved || !sameDraft(choice, saved)))
   const common = diff ? row.common : undefined
@@ -168,16 +170,16 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
               <Textarea disabled={busy || stale} value={note} placeholder="Explain the choice for future reviews (optional)"
                 onChange={event => setNote(event.target.value)} />
             </label>
-            {stale && !busy ? <p role="alert" className="text-destructive">Another admin saved a new version. Cancel to see the latest decision.</p>
-              : <p className="text-sm">Saving only updates this round. Applying to the dataset or closing the round locks the decision.</p>}
+            {stale && !busy ? <p role="alert" className="text-destructive">A new version was saved. Cancel to see the latest decision.</p>
+              : editable && <p className="text-sm">Save for discussion without changing the dataset.</p>}
             <div className="grid gap-2 @sm:grid-cols-2">
-              <Button disabled={busy || stale || !dirty || !choice} onClick={() => {
+              {editable && <Button variant="outline" disabled={busy || stale || !dirty || !choice} onClick={() => {
                 if (choice) resolve(item, choice, note, revising ? () => setRevision(undefined) : undefined)
-              }}><Check />{revising ? 'Save changes' : 'Save decision'}</Button>
+              }}><Check />{revising ? 'Save changes' : 'Save decision'}</Button>}
               {revising ? <Button variant="outline" disabled={busy} onClick={() => {
                 reset()
                 setRevision(undefined)
-              }}>Cancel</Button> : <Button variant="outline" disabled={busy || !choice} onClick={() => {
+              }}>Cancel</Button> : editable && <Button variant="outline" disabled={busy || !choice} onClick={() => {
                 if (!choice) return
                 const remaining = [...rows.slice(position + 1), ...rows.slice(0, position)]
                   .find(r => r.groups.length > 1 && !r.item.decision)
@@ -203,18 +205,20 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
               setRevision(item.decision_version)
             }}><PencilLine />Edit decision</Button>}
             {applied && <p className="text-sm">This decision is locked because it was applied to the dataset.</p>}
-            {!applied && !editable && apply && <p className="text-sm">This round is closed. The decision is locked.</p>}
+            {!applied && !canEdit && apply && <p className="text-sm">This round is closed. The decision is locked.</p>}
           </>}
         </div>
-        {saved && !composing && !applied && apply && <div className="space-y-3 border-t bg-muted/50 p-4">
+        {showApply && apply && <div className="space-y-3 border-t bg-muted/50 p-4">
           {item.current_sample ? <>
             <h3 className="flex items-center gap-2 font-semibold"><Database size={17} />Current dataset · v{item.current_sample.version}</h3>
             <TaggedText text={item.current_sample.text} tags={item.current_sample.annotations} />
             <p className="text-sm">Applying replaces the dataset text and tags, marks the sample completed and locks this decision.</p>
-            <Button variant="secondary" disabled={busy} onClick={() => {
-              if (window.confirm('Replace dataset sample ' + sampleNumber(item.sample_index) + ' (v' + item.current_sample!.version +
-                ') with this decision? This will complete the sample and lock the decision.')) apply(item)
-            }}>Apply to dataset</Button>
+            <Button className="w-full" disabled={busy || stale || !final} onClick={() => {
+              if (!window.confirm('Replace dataset sample ' + sampleNumber(item.sample_index) + ' (v' + item.current_sample!.version +
+                ') with this decision? This will complete the sample and lock the decision.')) return
+              if (composing && choice) accept?.(item, choice, note)
+              else apply(item)
+            }}><Check />{composing || (!editable && accept) ? 'Accept & Apply' : 'Apply to dataset'}</Button>
           </> : <p>Dataset sample unavailable.</p>}
         </div>}
       </section>

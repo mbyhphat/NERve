@@ -100,10 +100,13 @@ export async function installApi(page, t) {
           body.p_dataset, body.p_name, body.p_instructions, body.p_size, body.p_labels, body.p_indices,
           body.p_members, body.p_start, body.p_round ?? null, body.p_blind,
         ])
+      case 'set_calibration_apply_access':
+        await rows('select set_calibration_apply_access($1,$2,$3)', [body.p_round, body.p_reviewer, body.p_enabled])
+        return null
       case 'save_calibration':
-        return scalar('select save_calibration($1,$2,$3,$4,$5,$6,$7,$8)', [
+        return scalar('select save_calibration($1,$2,$3,$4,$5,$6,$7,$8,$9)', [
           body.p_round, body.p_index, JSON.stringify(body.p_annotations), body.p_version, body.p_decision, body.p_note, body.p_text,
-          body.p_decision_version ?? 0,
+          body.p_decision_version ?? 0, body.p_apply_version ?? null,
         ])
       case 'apply_calibration_decision':
         return scalar('select apply_calibration_decision($1,$2,$3,$4)', [

@@ -9,7 +9,7 @@ import { PageHeading } from '@/components/layout/PageHeading'
 import { Empty, Failure, Loading } from '@/components/layout/Feedback'
 import { useProject } from '../projects/useProject'
 import { isAdmin } from '../projects/access'
-import { useProjectLabels } from '../projects/queries'
+import { useAssignmentMembers, useProjectLabels } from '../projects/queries'
 import { ReviewerId } from '../review/ReviewerId'
 import { SampleDialog } from '../review/SampleDialog'
 import { sampleNumber, type Annotation, type Draft } from '../review/model'
@@ -30,6 +30,48 @@ function Progress({ round, userId }: { round: Round; userId: string }) {
     </div>
     <div className="bg-muted h-1.5 rounded-full overflow-hidden"><div className="bg-primary h-full" style={{ width: done / total * 100 + '%' }} /></div>
   </div>
+}
+
+function ApplyAccess({ round }: { round: Round }) {
+  const { id, names } = useProject()
+  const client = useQueryClient()
+  const members = useAssignmentMembers(id, true)
+  const reviewers = members.data?.filter(m => m.role === 'reviewer')
+  const access = useMutation({
+    mutationFn: async ({ reviewer, enabled }: { reviewer: string; enabled: boolean }) => {
+      const { error } = await supabase.rpc('set_calibration_apply_access', {
+        p_round: round.id, p_reviewer: reviewer, p_enabled: enabled,
+      })
+      if (error) throw error
+    },
+    onSuccess: () => client.invalidateQueries({ queryKey: ['calibration', id] }),
+  })
+  return <details className="rounded-lg border px-4 py-3">
+    <summary className="cursor-pointer font-semibold">Accept &amp; Apply access
+      <span className="ml-2 text-sm font-normal text-muted-foreground">{round.apply_reviewers.length} selected</span>
+    </summary>
+    <p className="my-3 text-sm">Selected reviewers can view this discussion, revise decisions and apply them to the dataset.
+      Access ends when the round closes. Changes take effect immediately.</p>
+    {members.isPending ? <Loading /> : members.isError ? <Failure error={members.error} retry={members.refetch} />
+      : !reviewers?.length ? <p>No reviewers in this project.</p>
+      : <fieldset disabled={access.isPending} className="max-h-60 divide-y overflow-auto">
+        {reviewers.map(m => {
+          const name = names.get(m.user_id) ?? m.email ?? m.user_id
+          const granted = round.apply_reviewers.includes(m.user_id)
+          return <label key={m.user_id} className="flex cursor-pointer items-center gap-3 py-2">
+            <input type="checkbox" className="size-4 shrink-0 accent-link" checked={granted}
+              aria-label={'Accept & Apply · ' + name}
+              onChange={() => {
+                if (!granted && !window.confirm('Allow ' + name + ' to view this discussion and apply decisions to the dataset?')) return
+                access.mutate({ reviewer: m.user_id, enabled: !granted })
+              }} />
+            <span className="min-w-0 wrap-anywhere">{name}{m.email && m.email !== name && <small className="block">{m.email}</small>}</span>
+            <small className="ml-auto">{round.participants.includes(m.user_id) ? 'Participant' : 'Reviewer'}</small>
+          </label>
+        })}
+      </fieldset>}
+    {access.isError && <p role="alert" className="text-destructive">{formatSupabaseError(access.error)}</p>}
+  </details>
 }
 
 export function Calibration({ userId }: { userId: string }) {
@@ -65,7 +107,7 @@ export function Calibration({ userId }: { userId: string }) {
       : id ? <Empty title="Round unavailable">Go back to the round list.</Empty>
       : !rounds.data.length ? <Empty title="No calibration rounds">
         {admin ? 'Create a round to compare independent reviews of the same samples.'
-          : project.role === 'reviewer' ? 'Your assigned rounds and all closed rounds will appear here.'
+          : project.role === 'reviewer' ? 'Your assigned rounds, delegated discussions and all closed rounds will appear here.'
           : 'Only reviewers, admins and owners can view calibration rounds.'}
       </Empty> : <div className="divide-y">
         {rounds.data.map(r => <section key={r.id} className="flex flex-wrap items-center gap-6 py-6 first:pt-0">
@@ -89,11 +131,12 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
   const client = useQueryClient()
   const labels = useProjectLabels(project.id)
   const active = round.phase === 'active'
+  const delegated = round.phase === 'discussion' && round.apply_reviewers?.includes(userId)
   const assigned = round.participants.includes(userId)
   const submitted = round.submitted.includes(userId)
   const reviewing = active && assigned && !submitted
   const [index, setIndex] = useState<number>()
-  const queryKey = ['calibration-items', project.id, round.id, round.phase, userId]
+  const queryKey = ['calibration-items', project.id, round.id, round.phase, userId, admin || delegated]
   const items = useQuery({
     queryKey,
     enabled: reviewing || !active,
@@ -116,13 +159,19 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
     },
     onSuccess: invalidate,
   })
+  function refreshDataset() {
+    for (const key of [['samples', round.dataset_id], ['statistics', round.dataset_id], ['assignments']]) {
+      void client.invalidateQueries({ queryKey: key })
+    }
+  }
   const save = useMutation({
-    mutationFn: async ({ item, draft, note }: { item: Item; draft: Draft; note?: string }) => {
+    mutationFn: async ({ item, draft, note, applyVersion }: { item: Item; draft: Draft; note?: string; applyVersion?: number }) => {
       const { data, error } = await supabase.rpc('save_calibration', {
         p_round: round.id, p_index: item.sample_index, p_version: item.answers[userId]?.version ?? 0,
         p_annotations: draft.annotations.map(({ start, end, label, value }) => ({ start, end, label, value })),
         p_decision: !active, p_note: note ?? '', p_text: draft.text,
         ...(!active && { p_decision_version: item.decision_version }),
+        p_apply_version: applyVersion,
       })
       if (error) throw error
       return data as Annotation[]
@@ -130,7 +179,8 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
     onError: () => {
       if (!active) return client.invalidateQueries({ queryKey })
     },
-    onSuccess: async (tags, { item, draft }) => {
+    onSuccess: async (tags, { item, draft, applyVersion }) => {
+      if (applyVersion !== undefined) refreshDataset()
       if (!active) return client.invalidateQueries({ queryKey })
       await client.cancelQueries({ queryKey })
       client.setQueryData<Item[]>(queryKey, rows => rows?.map(row => {
@@ -151,11 +201,7 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
       })
       if (error) throw error
     },
-    onSuccess: () => {
-      for (const key of [['samples', round.dataset_id], ['statistics', round.dataset_id], ['assignments']]) {
-        void client.invalidateQueries({ queryKey: key })
-      }
-    },
+    onSuccess: refreshDataset,
     onSettled: () => client.invalidateQueries({ queryKey }),
   })
   const rows = items.data ?? []
@@ -172,6 +218,8 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
       <p>{round.dataset} · {round.size} {round.size === 1 ? 'sample' : 'samples'} · {active ? round.participants.length + ' participants' :
         round.submitted.length + ' submissions'}{round.blind && ' · Blind annotation'}</p>
       {round.instructions && <p className="whitespace-pre-wrap border-l-2 border-primary pl-3">{round.instructions}</p>}
+      {admin && round.apply_reviewers && (active || round.phase === 'discussion') && <ApplyAccess round={round} />}
+      {delegated && <p className="font-medium text-link">You can accept and apply decisions to the dataset during this discussion.</p>}
       {active && <Progress round={round} userId={userId} />}
       {active && admin && <details>
         <summary className="cursor-pointer">Participant progress</summary>
@@ -227,7 +275,9 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
           }} />}
       </> : <Results items={rows} members={round.submitted} labels={labels.data} userId={userId}
         editable={admin && round.phase === 'discussion'} busy={save.isPending || advance.isPending || apply.isPending}
-        apply={admin ? apply.mutate : undefined}
+        apply={admin || delegated ? apply.mutate : undefined}
+        accept={round.apply_reviewers && round.phase === 'discussion' && (admin || delegated) ? (item, draft, note) =>
+          save.mutate({ item, draft, note, applyVersion: item.current_sample!.version }) : undefined}
         close={() => advance.mutate('close')} error={error} reset={() => { save.reset(); apply.reset() }}
         resolve={(item, draft, note, done) => save.mutate({ item, draft, note }, { onSuccess: done })} />)}
   </div>
