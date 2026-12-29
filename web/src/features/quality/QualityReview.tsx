@@ -137,8 +137,8 @@ function comparison(q: Item, hidden: boolean) {
   return report([{
     sample_index: q.sample_index, language: q.language, text: q.source_text, original: q.original,
     answers, decision: q.decision?.annotations ?? null, decision_text: q.decision?.text ?? null,
-    decision_version: q.version, current_sample: { text: q.source_text, annotations: q.original, version: q.source_version },
-    applied_version: q.state==='applied' ? q.source_version+1 : null, note: q.history.at(-1)?.details.note ?? null,
+    decision_version: q.version, current_sample: q.current_sample ?? { text: q.source_text, annotations: q.original, version: q.source_version },
+    applied_version: q.state==='applied' ? q.applied_version : null, note: q.history.at(-1)?.details.note ?? null,
   }], ids).rows[0]
 }
 function Queue({ batch, items, userId }: { batch: Batch; items: Item[]; userId: string }) {
@@ -235,7 +235,7 @@ function Queue({ batch, items, userId }: { batch: Batch; items: Item[]; userId: 
     <section className="divide-y">{filtered.map((x,i) => <button key={x.sample} className="list-row w-full text-left"
       onClick={() => open(x.sample_index)}>
       <strong>{sampleNumber(x.sample_index)}</strong>
-      <span>{rows[i].conflicts.join(' · ') || (x.flagged ? 'Flagged' : 'Audit')}</span>
+      <span>{rows[i].conflicts.join(' · ') || (x.flagged ? 'Flagged' : x.audit ? 'Audit' : 'Agreement')}</span>
       <span>{rows[i].agreement===null ? '—' : Math.round(rows[i].agreement!*100)+'%'}</span>
       <span>{x.reviewers.includes(userId) ? 'Your submission' : x.state}</span>
     </button>)}</section>

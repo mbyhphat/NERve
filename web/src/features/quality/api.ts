@@ -10,15 +10,16 @@ export type Batch = {
 }
 export type Task = {
   id: string; sample_index: number; language: string; source: Draft; draft: Draft | null
-  checked_at: string | null; revision: number; feedback: string | null
+  checked_at: string | null; revision: number; feedback: string | null; can_edit: boolean
 }
 export type Answer = { reviewer: string; revision: number; body: Draft; flag: string | null; submitted_at: string }
 export type Item = {
   batch: string; sample: string; sample_index: number; language: string; mode: string; source_version: number
   reviewers: string[]; original: Annotation[]; source_text: string; answers: Answer[]; version: number
+  current_sample: (Draft & { version: number }) | null
   audit: boolean; disputed: boolean; flagged: boolean; state: string; decision: Draft | null
   history: { action: string; actor: string; details: { note: string; reviewers?: string[] }; created_at: string }[]
-  manager: string | null; ready_at: string | null; applied_at: string | null; stratum: string; probability: number
+  manager: string | null; ready_at: string | null; applied_at: string | null; applied_version: number | null; stratum: string; probability: number
 }
 
 export function useQualityAccess(project: string) {
@@ -49,7 +50,8 @@ async function pages<T extends { sample_index: number }>(id: string, scope: stri
   }
 }
 export function useTasks(id: string) {
-  return useQuery({ queryKey: ['quality', 'tasks', id], queryFn: ({ signal }) => pages<Task>(id, 'tasks', signal), gcTime: 0 })
+  return useQuery({ queryKey: ['quality', 'tasks', id], queryFn: ({ signal }) => pages<Task>(id, 'tasks', signal),
+    gcTime: 0, refetchOnMount: 'always' })
 }
 export function useReport(id: string, scope = 'agreement') {
   return useQuery({ queryKey: ['quality', 'report', id, scope], queryFn: ({ signal }) => pages<Item>(id, scope, signal),

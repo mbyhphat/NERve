@@ -2,7 +2,7 @@ begin;
 do $$
 declare
   owner_id uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
-  project uuid; run public.import_runs; ids uuid[]; batch uuid; task uuid;
+  project uuid; run public.import_runs; ids uuid[]; batch uuid; task uuid; opened jsonb;
   cfg jsonb; plan jsonb; answer jsonb:='{"text":"Test","annotations":[]}';
 begin
   insert into auth.users(id) values(owner_id),(a),(b);
@@ -52,6 +52,8 @@ begin
   perform submit_quality_task(task,ids[2],0,answer);
   assert exists(select from samples where id=ids[2] and review_status='completed'
     and completed_by=owner_id and approved_at is null);
+  perform submit_quality_task(task,ids[2],1,'{"text":"Revised","annotations":[]}',p_edit=>true);
+  assert exists(select from samples where id=ids[2] and text='Revised' and version=3 and approved_at is null);
   perform set_project_member(project,a,'viewer');
   perform reassign_quality(batch,ids[4],1,a,owner_id);
   perform submit_quality_task(task,ids[4],0,answer);
@@ -87,5 +89,16 @@ begin
   assert exists(select from samples where id=ids[3] and approved_by=b and completed_by=owner_id);
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   assert (create_export_batch(run.dataset_id,'qc_ready')).sample_count=3;
+  opened:=open_sample(run.dataset_id,ids[2]);
+  begin
+    perform submit_quality_task(task,ids[2],2,answer,p_edit=>true);
+    raise exception 'overwrote a locked sample';
+  exception when raise_exception then assert sqlerrm='sample_unavailable'; end;
+  perform save_sample(ids[2],(opened->>'lock_token')::uuid,3,'Newer version','[]');
+  assert (quality_tasks(task)->0->>'can_edit')::boolean is false;
+  begin
+    perform submit_quality_task(task,ids[2],2,answer,p_edit=>true);
+    raise exception 'overwrote a newer dataset version';
+  exception when raise_exception then assert sqlerrm='sample_unavailable'; end;
 end $$;
 rollback;

@@ -49,6 +49,7 @@ const discard = 'Discard unsaved changes to this sample?'
 
 type CalibrationSession = {
   blind?: boolean
+  requireChanges?: boolean
   saveDraft?: (draft: Draft) => void
   flag?: (draft: Draft, reason: string) => void
   original: Draft
@@ -105,7 +106,7 @@ export function SampleDialog(props: DialogProps) {
     : review && !review.sample.lock_token ? 'Unavailable for editing. Another session may be active.' : ''
   const reviewer = review?.sample.completed_by ?? review?.sample.updated_by
   const disabled = showHistory || !!readOnly || busy || lock !== 'active' || !!preview || !!target || !!resizing
-    || (!!assignment?.checked && !dirty)
+    || ((!!assignment?.checked || !!calibration?.requireChanges) && !dirty)
 
   useBlocker(() => dirty && !window.confirm(discard))
   useEffect(() => {

@@ -400,7 +400,7 @@ export type Database = {
       quality_batches: { Args: { p_project: string }; Returns: Json }
       quality_report: { Args: { p_batch: string; p_after?: number; p_scope?: string }; Returns: Json }
       submit_quality_task: {
-        Args: { p_assignment: string; p_sample: string; p_revision: number; p_body: Json; p_flag?: string; p_draft?: boolean }
+        Args: { p_assignment: string; p_sample: string; p_revision: number; p_body: Json; p_flag?: string; p_draft?: boolean; p_edit?: boolean }
         Returns: undefined
       }
       decide_quality: {

@@ -5,6 +5,8 @@ declare
   manager_id uuid:=gen_random_uuid(); project uuid; run public.import_runs; ids uuid[];
   cfg jsonb; plan jsonb; batch uuid; aa uuid; ab uuid; am uuid; result jsonb;
   draft jsonb:='{"text":"An","annotations":[]}';
+  edited jsonb:='{"text":"Anna","annotations":[]}';
+  checked_time text;
 begin
   insert into auth.users(id) values(admin_id),(a),(b),(manager_id);
   project:=private.bootstrap_project(admin_id,'QC');
@@ -75,8 +77,14 @@ begin
   assert quality_tasks(aa)->0->'draft'=draft;
   perform submit_quality_task(aa,ids[1],0,draft);
   perform submit_quality_task(aa,ids[2],0,draft);
+  checked_time:=quality_tasks(aa)->0->>'checked_at';
+  assert (quality_tasks(aa)->0->>'can_edit')::boolean is true;
+  perform submit_quality_task(aa,ids[1],1,edited,p_edit=>true);
+  assert quality_tasks(aa)->0->>'checked_at'=checked_time;
+  assert quality_tasks(aa)->0->'draft'=edited;
+  assert (select checked=2 from list_assignments(project) where id=aa);
   begin
-    perform submit_quality_task(aa,ids[1],0,draft);
+    perform submit_quality_task(aa,ids[1],1,draft,p_edit=>true);
     raise exception 'replaced initial';
   exception when raise_exception then assert sqlerrm='stale_version'; end;
   perform set_config('request.jwt.claim.sub',manager_id::text,true);
@@ -88,29 +96,67 @@ begin
   exception when raise_exception then assert sqlerrm='not_allowed'; end;
   perform set_config('request.jwt.claim.sub',b::text,true);
   assert quality_tasks(ab)->0->>'draft' is null;
-  perform submit_quality_task(ab,ids[1],0,'{"text":"An","annotations":[{"label":"NAME","value":"An","start":0,"end":2}]}');
+  begin
+    perform submit_quality_task(aa,ids[1],2,draft,p_edit=>true);
+    raise exception 'edited another reviewer';
+  exception when raise_exception then assert sqlerrm='not_allowed'; end;
+  perform submit_quality_task(ab,ids[1],0,draft);
   perform submit_quality_task(ab,ids[2],0,draft);
   assert exists(select from samples where id=ids[2] and review_status='completed');
   perform set_config('request.jwt.claim.sub',manager_id::text,true);
   result:=quality_report(batch);
   assert result->0->>'state'='review' and result->0->>'disputed'='true';
-  perform decide_quality(batch,ids[1],3,'request',null,'Please check',array[a]);
+  perform decide_quality(batch,ids[1],4,'save',draft);
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  perform submit_quality_task(aa,ids[1],2,draft,p_edit=>true);
+  perform set_config('request.jwt.claim.sub',manager_id::text,true);
+  result:=quality_report(batch);
+  assert result->0->>'state'='review' and result->0->>'disputed'='false';
+  assert result->0->>'decision' is null;
+  begin
+    perform decide_quality(batch,ids[1],5,'approve',draft);
+    raise exception 'approved before seeing the edit';
+  exception when raise_exception then assert sqlerrm='stale_version'; end;
+  perform decide_quality(batch,ids[1],6,'request',null,'Please check',array[a]);
   perform set_config('request.jwt.claim.sub',a::text,true);
   assert quality_tasks(aa)->0->>'feedback'='Please check';
-  perform submit_quality_task(aa,ids[1],1,draft);
+  begin
+    perform submit_quality_task(aa,ids[1],3,edited,p_edit=>true);
+    raise exception 'bypassed request for changes';
+  exception when raise_exception then assert sqlerrm='stale_version'; end;
+  perform submit_quality_task(aa,ids[1],3,draft);
+  perform submit_quality_task(aa,ids[1],4,edited,p_edit=>true);
   perform set_config('request.jwt.claim.sub',manager_id::text,true);
+  assert quality_report(batch)->0->>'state'='resubmitted';
   begin
     perform decide_quality(batch,ids[1],3,'approve',draft);
     raise exception 'stale approval';
   exception when raise_exception then assert sqlerrm='stale_version'; end;
-  perform decide_quality(batch,ids[1],5,'approve',draft);
-  assert jsonb_array_length(quality_report(batch)->0->'answers')=3;
+  perform decide_quality(batch,ids[1],9,'approve',draft);
+  assert jsonb_array_length(quality_report(batch)->0->'answers')=6;
   assert jsonb_array_length(quality_report(batch,-1,'agreement'))=2;
   assert jsonb_array_length(quality_report(batch,-1,'queue'))=2;
   assert jsonb_array_length(quality_report(batch,-1,'all'))=3;
   assert exists(select from samples where id=ids[1] and approved_by=manager_id);
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  assert (quality_tasks(aa)->0->>'can_edit')::boolean is false;
+  begin
+    perform submit_quality_task(aa,ids[1],5,edited,p_edit=>true);
+    raise exception 'changed an approved submission';
+  exception when raise_exception then assert sqlerrm='sample_approved'; end;
   perform set_config('request.jwt.claim.sub',admin_id::text,true);
   assert (create_export_batch(run.dataset_id,'qc_ready')).sample_count=2;
+  -- A disagreement after automatic application needs a manager again.
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  assert (quality_tasks(aa)->1->>'can_edit')::boolean is true;
+  perform submit_quality_task(aa,ids[2],1,edited,p_edit=>true);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  assert (create_export_batch(run.dataset_id,'qc_ready')).sample_count=1;
+  result:=quality_report(batch)->1;
+  assert result->>'state'='review' and result->>'disputed'='true';
+  assert result->'current_sample'->>'version'='2' and result->>'source_version'='1';
+  perform decide_quality(batch,ids[2],(result->>'version')::integer,'approve',edited);
+  assert exists(select from samples where id=ids[2] and text='Anna' and version=3 and approved_by=admin_id);
   perform quality_access(project,manager_id,false);
   perform set_config('request.jwt.claim.sub',manager_id::text,true);
   assert quality_batches(project)='[]'::jsonb;
