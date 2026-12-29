@@ -391,6 +391,7 @@ export type Database = {
     Functions: {
       quality_access: { Args: { p_project: string; p_reviewer?: string; p_enable?: boolean }; Returns: string[] }
       create_quality_batch: { Args: { p_dataset: string; p_name: string; p_config: Json; p_plan: Json }; Returns: string }
+      add_quality_manager: { Args: { p_batch: string; p_manager: string }; Returns: undefined }
       reassign_quality: {
         Args: { p_batch: string; p_sample: string; p_version: number; p_from: string; p_to?: string }
         Returns: undefined

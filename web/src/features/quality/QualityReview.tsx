@@ -9,11 +9,11 @@ import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
 import { useProject } from '../projects/useProject'
 import { isAdmin } from '../projects/access'
-import { useProjectMembers, useProjectLabels } from '../projects/queries'
+import { useAssignmentMembers, useProjectMembers, useProjectLabels } from '../projects/queries'
 import { Comparison } from '../calibration/Comparison'
 import { report } from '../calibration/agreement'
 import { sampleNumber, type Draft } from '../review/model'
-import { refresh, useBatches, useReport, type Item, type Batch } from './api'
+import { refresh, useBatches, useQualityAccess, useReport, type Item, type Batch } from './api'
 import { AgreementDashboard, AuditDashboard } from './Dashboard'
 
 export function QualityReview({ userId }: { userId: string }) {
@@ -33,7 +33,7 @@ export function QualityReview({ userId }: { userId: string }) {
         {[...new Map(batches.data.map(b => [b.dataset_id,b.dataset]))].map(([id,name]) => <option key={id} value={id}>{name}</option>)}
       </select>
       {!!batch && <select aria-label="Quality batch" value={batch.id} onChange={e => set({ view, dataset: dataset || '', batch: e.target.value })}>
-        {list.map(b => <option key={b.id} value={b.id}>{b.dataset} · {b.name} ({b.pending} pending)</option>)}
+        {list.map(b => <option key={b.id} value={b.id}>{b.dataset} · {b.name} ({b.pending} pending{b.uncovered ? ', ' + b.uncovered + ' without a manager' : ''})</option>)}
       </select>}
     </div>
     {!batch ? <Empty title="No quality batches">No batches available for this selection and permission.</Empty> : <>
@@ -42,9 +42,42 @@ export function QualityReview({ userId }: { userId: string }) {
           onClick={() => set({ view: v.toLowerCase(), batch: batch.id, dataset: dataset || '' })}>{v}</button>)}
       </div>
       {!!batch.orphaned.length && <Reassign batch={batch} />}
+      {!!batch.uncovered && <MissingManager key={batch.id} batch={batch} />}
       <Contents key={batch.id+view} batch={batch} view={view} userId={userId} batches={list} />
     </>}
   </>
+}
+
+function MissingManager({ batch }: { batch: Batch }) {
+  const project = useProject()
+  const admin = isAdmin(project.role)
+  const restricted = batch.config.managers.length > 0
+  const members = useAssignmentMembers(project.id, admin && restricted)
+  const access = useQualityAccess(project.id)
+  const client = useQueryClient()
+  const add = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('add_quality_manager', { p_batch: batch.id, p_manager: id })
+      if (error) throw error
+    },
+    onSuccess: () => refresh(client),
+  })
+  return <section className="panel padded space-y-2">
+    <p role="alert">{batch.uncovered} {batch.uncovered === 1 ? 'sample needs' : 'samples need'} an independent manager.
+      These samples stay out of QC Ready until approved.</p>
+    {!admin ? <p>Ask a project admin to assign another manager.</p> : <>
+      <p>Grant another reviewer manager access in Settings if needed.
+        {restricted && ' Add an independent manager to this batch to allow review.'}</p>
+      {restricted && members.data?.filter(m => !batch.config.managers.includes(m.user_id)
+        && (isAdmin(m.role) || access.data?.includes(m.user_id))).map(m => {
+        const name = project.names.get(m.user_id) ?? m.email ?? m.user_id
+        return <Button key={m.user_id} variant="outline" disabled={add.isPending} onClick={() => {
+          if (window.confirm('Give ' + name + ' manager access to the entire batch “' + batch.name + '”?')) add.mutate(m.user_id)
+        }}>Add {name} to batch</Button>
+      })}
+      {add.error && <p role="alert">{formatSupabaseError(add.error)}</p>}
+    </>}
+  </section>
 }
 
 function Reassign({ batch }: { batch: Batch }) {

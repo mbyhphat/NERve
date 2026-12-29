@@ -30,11 +30,12 @@ export function QualityTasks({ id, userId, checked }: { id: string; userId: stri
       })
       if (error) throw error
     },
-    onSuccess: (_, { body, draft }) => {
+    onSuccess: (_, { body, draft, flag }) => {
       client.setQueryData<Task[]>(['quality','tasks',id], old => old?.map(r => r.id !== item?.id ? r : {
         ...r, draft: body, ...(!draft && { revision: r.revision + 1, checked_at: r.checked_at || new Date().toISOString(), feedback: null }),
       }))
       for (const prefix of ['assignments','statistics','samples']) void client.invalidateQueries({ queryKey: [prefix] })
+      if (flag) void client.invalidateQueries({ queryKey: ['quality','batches'] })
       if (!draft && revisions && !rows[position+1]) showRevisions(false)
       set(draft ? undefined : rows[position+1])
     },

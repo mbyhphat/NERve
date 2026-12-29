@@ -40,6 +40,7 @@ export async function installApi(page, t) {
       case 'list_project_members': return rows('select * from list_project_members($1)', [body.p_project])
       case 'quality_access': return scalar('select quality_access($1,$2,$3)', [body.p_project,body.p_reviewer ?? null,body.p_enable ?? null])
       case 'quality_batches': return scalar('select quality_batches($1)', [body.p_project])
+      case 'add_quality_manager': return scalar('select add_quality_manager($1,$2)', [body.p_batch,body.p_manager])
       case 'reassign_quality': return scalar('select reassign_quality($1,$2,$3,$4,$5)',
         [body.p_batch,body.p_sample,body.p_version,body.p_from,body.p_to ?? null])
       case 'quality_tasks': return scalar('select quality_tasks($1,$2)', [body.p_assignment,body.p_after])
@@ -240,7 +241,9 @@ export async function installApi(page, t) {
     const data = Array.isArray(sample) ? sample : [sample]
     const run = await first("select * from begin_dataset_import((select id from projects), 'New dataset', $1, $2)",
       ['b'.repeat(64), data.length])
-    await rows('select import_sample_batch($1,$2,0,$3)', [run.id, run.file_sha256, JSON.stringify(data)])
+    for (let offset = 0; offset < data.length; offset += 500) {
+      await rows('select import_sample_batch($1,$2,$3,$4)', [run.id, run.file_sha256, offset, JSON.stringify(data.slice(offset, offset + 500))])
+    }
   }
   async function addReviewer() {
     await db.exec(`

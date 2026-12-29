@@ -6,7 +6,7 @@ import type { Annotation, Draft } from '../review/model'
 export type Batch = {
   id: string; dataset_id: string; name: string; dataset: string; config: Config & { shared: number }
   orphaned: { sample: string; index: number; reviewer: string; reviewers: string[]; shared: boolean; version: number; revision: boolean }[]
-  participants: string[]; pending: number; created_at: string; created_by: string
+  participants: string[]; pending: number; uncovered: number; created_at: string; created_by: string
 }
 export type Task = {
   id: string; sample_index: number; language: string; source: Draft; draft: Draft | null

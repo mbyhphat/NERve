@@ -80,8 +80,9 @@ export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }:
   const managers = eligible.filter(m => m.role !== 'reviewer' || access.data?.includes(m.user_id))
   const invalidBlind = result?.plan.some(p => p.mode === 'Blind' &&
     team.some(m => m.role !== 'reviewer' && p.reviewers.includes(m.user_id)))
-  const missing = result?.plan.some(p => !managers.some(m => (!qc.managers.length || qc.managers.includes(m.user_id))
-    && !p.reviewers.includes(m.user_id)))
+  const pool = managers.filter(m => !qc.managers.length || qc.managers.includes(m.user_id))
+  const uncovered = result?.plan.filter(p => !pool.some(m => !p.reviewers.includes(m.user_id))) ?? []
+  const missing = uncovered.some(p => p.mode !== 'Single' || p.audit)
   const groups = result?.groups ?? distribute(available, counts, balance)
   const allocations = groups.flatMap((group, i) => group.map(({ id, version }) => ({ id, version, assignee: team[i].user_id })))
   const overlaps = allocations.length - new Set(allocations.map(a => a.id)).size
@@ -226,7 +227,12 @@ export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }:
     <QualitySettings qc={qc} set={setQc} team={team} managers={managers} result={result}
       counts={counts} total={available.length} tasks={tasks} shared={shared} busy={create.isPending} />
     {invalidBlind && <p role="alert">Remove admins from the blind participant pool or choose Assisted mode.</p>}
-    {missing && <p role="alert">Some samples have no independent manager. Add one in Settings or adjust participants.</p>}
+    {missing ? <p role="alert" className="text-destructive">
+      Shared and audited samples need an independent manager. Adjust the participants, audit or manager selection.
+    </p> : uncovered.length > 0 && <p role="status">
+      {formatCount(uncovered.length)} single {uncovered.length === 1 ? 'sample' : 'samples'} can be completed directly.
+      Flagged samples will wait for another manager.
+    </p>}
     {team.length < 2 && <p>Select at least two members.</p>}
     {preview.data && <div className="space-y-2 border-t pt-4">
       <p className="font-medium">{formatCount(available.length)} available · {formatCount(tasks - remaining)} assigned
