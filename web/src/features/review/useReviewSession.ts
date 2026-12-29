@@ -272,13 +272,18 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
 
   async function complete(draft: Draft, after: 'next' | 'stay' = 'next') {
     if (!sample || viewer || busy || lock !== 'active') return
-    if (!sample.lock_token && !(assignment && sample.approved_at)) return
+    if (!sample.lock_token && !(assignment && !assignment.checked && sample.approved_at)) return
+    const unchanged = sample.review_status === 'completed' && sameDraft(sample, draft)
+    if (assignment?.checked && unchanged) return
     setError('')
     setBusy(true)
-    const unchanged = sample.review_status === 'completed' && sameDraft(sample, draft)
     const stay = after === 'stay' && !assignment
     let result
-    if (assignment) {
+    if (assignment?.checked) {
+      result = await supabase.rpc('revise_assignment_sample', {
+        p_assignment: assignment.id, ...saveArgs(sample, draft),
+      }).abortSignal(AbortSignal.timeout(20000))
+    } else if (assignment) {
       const args = sample.lock_token ? saveArgs(sample, draft) : { p_sample_id: sample.id, p_version: sample.version }
       result = await supabase.rpc('complete_assignment_sample', {
         p_assignment: assignment.id, ...args,
@@ -298,6 +303,14 @@ export function useReviewSession(datasetId: string, viewer: boolean, match?: Val
       setError(formatSupabaseError(error))
       setBusy(false)
       refresh(!unchanged)
+      return
+    }
+    if (assignment?.checked) {
+      held.current = null
+      setSample(null)
+      setBusy(false)
+      setNotice(sampleNumber(sample.sample_index) + ' changes saved.')
+      refresh(true)
       return
     }
     // Refresh the queue once when the reviewer returns.

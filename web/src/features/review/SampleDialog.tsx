@@ -81,6 +81,8 @@ export function SampleDialog(props: DialogProps) {
   const calibration = 'calibration' in props ? props.calibration : undefined
   const admin = isAdmin(useProject().role)
   const canStay = review && admin && !assignment
+  const primaryAction = calibration?.action ?? (assignment?.checked ? 'Save changes'
+    : assignment ? 'Check & next' : canStay || match || ids ? 'Complete & next' : 'Complete')
   const [showHistory, setShowHistory] = useState(false)
   const [showLabels, setShowLabels] = useState(() => localStorage.getItem('workspace.showLabels') !== 'false')
   const dialog = useRef<HTMLDialogElement>(null)
@@ -101,6 +103,7 @@ export function SampleDialog(props: DialogProps) {
     : review && !review.sample.lock_token ? 'Unavailable for editing. Another session may be active.' : ''
   const reviewer = review?.sample.completed_by ?? review?.sample.updated_by
   const disabled = showHistory || !!readOnly || busy || lock !== 'active' || !!preview || !!target || !!resizing
+    || (!!assignment?.checked && !dirty)
 
   useBlocker(() => dirty && !window.confirm(discard))
   useEffect(() => {
@@ -257,7 +260,7 @@ export function SampleDialog(props: DialogProps) {
             <Button size="sm" variant="outline" disabled={busy || !!target || !!resizing}
               onClick={() => { if (canLeave()) void move(-1) }}><ArrowLeft />Previous</Button>
             <Button size="sm" variant="outline" disabled={busy || !!target || !!resizing || dirty}
-              title={dirty ? 'Use Complete & next to save changes' : 'Next matching sample'}
+              title={dirty ? 'Save your changes before moving to the next sample' : 'Next matching sample'}
               onClick={() => void move(1)}>Next<ArrowRight /></Button>
           </>}
           {review && <Button size="sm" variant="outline" disabled={busy || !!preview} aria-pressed={showHistory}
@@ -298,7 +301,7 @@ export function SampleDialog(props: DialogProps) {
             <dl>
               {shortcuts.map(([action, keys]) => (
                 <div key={action} className="flex justify-between gap-2 py-2 border-t">
-                  <dt>{calibration && keys === 'Enter' ? calibration.action : action}</dt>
+                  <dt>{keys === 'Enter' ? primaryAction : action}</dt>
                   <dd className="flex gap-1">{keys.split(' ').map(key => <kbd key={key}>{key}</kbd>)}</dd>
                 </div>
               ))}
@@ -319,7 +322,7 @@ export function SampleDialog(props: DialogProps) {
       {(!showHistory || dirty || lock !== 'active') && <footer>
         {readOnly ? <>
           <p className="flex items-center gap-2 mr-auto"><LockKeyhole size={16} />Read only. {readOnly} {notice}</p>
-          {assignment && review?.sample.approved_at && !review.viewer &&
+          {assignment && !assignment.checked && review?.sample.approved_at && !review.viewer &&
             <Button disabled={busy} onClick={() => complete(draft)}><Check />Confirm &amp; next</Button>}
         </> : <>
           <p role="status" className="text-sm mr-auto">
@@ -340,9 +343,10 @@ export function SampleDialog(props: DialogProps) {
               <Check />Complete
             </Button>}
             <Button onClick={() => complete(draft)} disabled={disabled}
-              title={calibration?.action ?? (assignment ? 'Save and check off this assignment item (Enter)'
+              title={calibration?.action ?? (assignment?.checked ? 'Save changes and return to Checked (Enter)'
+                : assignment ? 'Save and check off this assignment item (Enter)'
                 : match || ids ? 'Complete and open the next matching sample (Enter)' : 'Complete and open the next pending sample (Enter)')}>
-              <Check />{calibration?.action ?? (assignment ? 'Check & next' : canStay || match || ids ? 'Complete & next' : 'Complete')}
+              <Check />{primaryAction}
             </Button>
           </>}
         </>}

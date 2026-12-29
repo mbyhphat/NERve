@@ -56,7 +56,8 @@ export async function installApi(page, t) {
           body.p_assignment, body.p_checked, body.p_cursor, body.p_backward, body.p_limit,
         ])
       case 'complete_assignment_sample':
-        return scalar('select complete_assignment_sample($1,$2,$3,$4,$5,$6)', [
+      case 'revise_assignment_sample':
+        return scalar('select ' + key + '($1,$2,$3,$4,$5,$6)', [
           body.p_assignment, body.p_sample_id, body.p_version, body.p_token ?? null,
           body.p_text ?? null, body.p_annotations ? JSON.stringify(body.p_annotations) : null,
         ])

@@ -421,6 +421,13 @@ export type Database = {
         Args: { p_assignment: string; p_checked: boolean; p_cursor: number; p_backward: boolean; p_limit: number }
         Returns: Database['public']['Functions']['list_samples']['Returns']
       }
+      revise_assignment_sample: {
+        Args: {
+          p_assignment: string; p_sample_id: string; p_version: number
+          p_token: string; p_text: string; p_annotations: Json
+        }
+        Returns: boolean
+      }
       complete_assignment_sample: {
         Args: {
           p_assignment: string; p_sample_id: string; p_version: number

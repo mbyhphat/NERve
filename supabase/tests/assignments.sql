@@ -100,12 +100,53 @@ begin
   opened := public.open_sample(run.dataset_id,sid);
   token := (opened->>'lock_token')::uuid;
   begin
+    perform public.revise_assignment_sample(second_id,sid,1,token,'Changed','[]');
+    raise exception 'revised an unchecked assignment item';
+  exception when raise_exception then assert sqlerrm='Assignment item unavailable.'; end;
+  begin
     perform public.complete_assignment_sample(second_id,sid,99,token,'An','[]');
     raise exception 'accepted stale version';
   exception when raise_exception then assert sqlerrm='stale_version'; end;
   assert public.complete_assignment_sample(second_id,sid,1,token,'An','[]');
   assert (select completed_by=admin_id and review_status='completed' from public.samples where id=sid);
   assert (select checked=1 from public.list_assignments(project) where id=second_id);
+  -- Give the original check a distinct timestamp within this transaction.
+  reset role;
+  update private.assignment_items set checked_at='2026-01-01 00:00:00+00' where assignment_id=second_id;
+  set local role authenticated;
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  opened := public.open_sample(run.dataset_id,sid);
+  token := (opened->>'lock_token')::uuid;
+  begin
+    perform public.revise_assignment_sample(second_id,sid,2,token,'Changed','[]');
+    raise exception 'non-assignee revised checked item';
+  exception when raise_exception then assert sqlerrm='Assignment item unavailable.'; end;
+  perform public.release_sample_lock(sid,token);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  opened := public.open_sample(run.dataset_id,sid);
+  token := (opened->>'lock_token')::uuid;
+  begin
+    perform public.revise_assignment_sample(second_id,sid,2,gen_random_uuid(),'Changed','[]');
+    raise exception 'accepted invalid revision lock';
+  exception when raise_exception then assert sqlerrm='lock_required'; end;
+  begin
+    perform public.revise_assignment_sample(second_id,sid,1,token,'Changed','[]');
+    raise exception 'accepted stale revision';
+  exception when raise_exception then assert sqlerrm='stale_version'; end;
+  assert public.revise_assignment_sample(second_id,sid,2,token,'Changed','[]');
+  assert (select version=3 and text='Changed' and annotations='[]' and locked_by is null from public.samples where id=sid);
+  assert exists(select from public.audit_events where sample_id=sid and actor_id=admin_id and changes->>'version'='3');
+  assert (select checked=1 and total=1 from public.list_assignments(project) where id=second_id);
+  assert (select preview='Changed' from public.list_assignment_samples(second_id,true,-1,false,10));
+  perform public.manage_sample(sid,3,'approve');
+  begin
+    perform public.revise_assignment_sample(second_id,sid,4,token,'Locked','[]');
+    raise exception 'revised approved sample';
+  exception when raise_exception then assert sqlerrm='sample_approved'; end;
+  reset role;
+  assert (select checked_version=3 and checked_at='2026-01-01 00:00:00+00'
+    from private.assignment_items where assignment_id=second_id and sample_id=sid);
+  set local role authenticated;
   perform set_config('request.jwt.claim.sub',member::text,true);
   assert (select checked=0 from public.list_assignments(project) where name='Cross-check');
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
