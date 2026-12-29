@@ -523,6 +523,10 @@ export type Database = {
         }
         Returns: string
       }
+      assignment_daily_activity: {
+        Args: { p_dataset_id: string; p_from: string; p_to: string; p_timezone: string; p_assignment?: string }
+        Returns: { reviewer: string; assigned: number; prior_checks: number; days: Json }[]
+      }
       daily_completions: {
         Args: { p_dataset_id: string; p_timezone: string }
         Returns: { day: string; completed: number }[]

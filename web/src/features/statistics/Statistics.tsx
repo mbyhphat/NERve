@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { DailyActivity } from './DailyActivity'
 import { Failure, Loading } from '@/components/layout/Feedback'
 import { DatasetScope } from '@/features/datasets/DatasetScope'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -89,5 +90,14 @@ function Report({ datasetId }: { datasetId: string }) {
 }
 
 export function Statistics() {
-  return <DatasetScope title="Statistics">{id => <Report datasetId={id} />}</DatasetScope>
+  const [params, setParams] = useSearchParams()
+  const scope = params.get('activity')
+  return <DatasetScope title="Statistics">{id => <>
+    <div className="segmented" role="group" aria-label="Statistics view">
+      <button aria-pressed={!scope} onClick={() => setParams({ dataset: id })}>Dataset overview</button>
+      <button aria-pressed={!!scope} onClick={() => setParams({ dataset: id, activity: scope || 'all' })}>Daily activity</button>
+    </div>
+    {scope ? <DailyActivity datasetId={id} scope={scope}
+      onScope={activity => setParams({ dataset: id, activity }, { replace: true })} /> : <Report datasetId={id} />}
+  </>}</DatasetScope>
 }

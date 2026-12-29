@@ -89,6 +89,11 @@ export async function installApi(page, t) {
       case 'rename_dataset':
         await rows('select rename_dataset($1,$2)', [body.p_dataset_id, body.p_name])
         return null
+      case 'assignment_daily_activity':
+        return rows('select * from assignment_daily_activity($1,$2,$3,$4,$5)',
+          [body.p_dataset_id, body.p_from, body.p_to, body.p_timezone, body.p_assignment ?? null])
+      case 'daily_completions':
+        return rows('select * from daily_completions($1,$2)', [body.p_dataset_id, body.p_timezone])
       case 'dataset_statistics': return scalar('select dataset_statistics($1)', [body.p_dataset_id])
       case 'label_values':
         return rows('select * from label_values($1,$2,$3,$4,$5)', [

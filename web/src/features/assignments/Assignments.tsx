@@ -1,12 +1,11 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ChevronRight, Plus } from 'lucide-react'
 import { Empty, Failure, Loading } from '@/components/layout/Feedback'
 import { PageHeading } from '@/components/layout/PageHeading'
 import { Button } from '@/components/ui/button'
-import { supabase } from '@/lib/supabase/client'
-import { isAdmin } from '../projects/access'
+import { isAdmin, projectPath } from '../projects/access'
+import { useAssignments } from './queries'
 import { useAssignmentMembers } from '../projects/queries'
 import { useProject } from '../projects/useProject'
 import { SampleList } from '../review/Review'
@@ -20,17 +19,9 @@ export function Assignments({ userId }: { userId: string }) {
   const [mine, setMine] = useState(false)
   const id = params.get('assignment')
   const checked = params.get('view') === 'checked'
-  const assignments = useQuery({
-    queryKey: ['assignments', project.id, project.role],
-    enabled: project.role !== 'viewer',
-    queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.rpc('list_assignments', { p_project: project.id }).abortSignal(signal)
-      if (error) throw error
-      return data
-    },
-    staleTime: 0,
-    refetchInterval: id ? false : 30000,
-  })
+  const assignments = useAssignments(!id)
+  const activity = (dataset: string, scope: string) => <Link className="inline-block text-link underline"
+    to={projectPath(project.id, 'statistics') + '?dataset=' + dataset + '&activity=' + scope}>Daily activity</Link>
   const team = useAssignmentMembers(project.id, admin)
   function open(next?: string, showChecked = false) {
     const search = new URLSearchParams(params)
@@ -64,7 +55,10 @@ export function Assignments({ userId }: { userId: string }) {
     : assignments.isError && !assignments.data ? <Failure error={assignments.error} retry={assignments.refetch} />
     : current ? <div className="stack">
       <section className="space-y-3 wrap-anywhere">
-        <h2>{current.name}</h2>
+        <div className="section-heading">
+          <h2>{current.name}</h2>
+          {admin && activity(current.dataset_id, current.id)}
+        </div>
         <p>{current.dataset} · {assignee(current.assignee)} · {formatCount(current.checked)} of {formatCount(current.total)} checked</p>
         <progress aria-label="Assignment progress" className="report-progress" value={current.checked} max={current.total || 1} />
         {current.assignee !== userId && <p>Read only. Only the assigned member can check these samples.</p>}
@@ -111,6 +105,7 @@ export function Assignments({ userId }: { userId: string }) {
                   <span>{percent(done, total)}% · {formatCount(done)} of {formatCount(total)} checked</span>
                 </div>
               </summary>
+              <div className="mt-3">{activity(first.dataset_id, key)}</div>
               <div className="mt-3 pl-4 border-l-2 divide-y">{items}</div>
             </details>
           })}
