@@ -399,11 +399,22 @@ export type Database = {
         }
         Returns: string
       }
+      bulk_assignment_samples: {
+        Args: { p_dataset: string; p_sample_ids?: string[] }
+        Returns: Json
+      }
+      create_bulk_assignment: {
+        Args: {
+          p_dataset: string; p_name: string; p_allocations: Json
+          p_exclude_completed: boolean; p_exclude_assigned: boolean
+        }
+        Returns: string
+      }
       list_assignments: {
         Args: { p_project: string }
         Returns: {
           id: string; dataset_id: string; dataset: string; name: string
-          assignee: string; created_at: string; total: number; checked: number
+          assignee: string; created_at: string; total: number; checked: number; bulk_id: string | null
         }[]
       }
       list_assignment_samples: {

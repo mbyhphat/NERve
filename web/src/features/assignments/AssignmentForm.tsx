@@ -10,12 +10,26 @@ import { useDatasets } from '../datasets/queries'
 import { useProjectLabels } from '../projects/queries'
 import { useProject } from '../projects/useProject'
 import { statuses } from '../review/model'
+import { BulkAssignmentForm } from './BulkAssignmentForm'
 
 type Member = Database['public']['Functions']['list_project_members']['Returns'][number]
 
-export function AssignmentForm({ members, initialDataset, open, sampleIds }: {
+export type AssignmentProps = {
   members: Member[]; initialDataset: string | null; open: (id?: string) => void; sampleIds?: string[]
-}) {
+}
+
+export function AssignmentForm(props: AssignmentProps) {
+  const [bulk, setBulk] = useState(false)
+  return <div className="stack">
+    <div className="segmented" role="group" aria-label="Assignment type">
+      <button aria-pressed={!bulk} onClick={() => setBulk(false)}>Single assignment</button>
+      <button aria-pressed={bulk} onClick={() => setBulk(true)}>Bulk assignment</button>
+    </div>
+    {bulk ? <BulkAssignmentForm {...props} /> : <SingleAssignment {...props} />}
+  </div>
+}
+
+function SingleAssignment({ members, initialDataset, open, sampleIds }: AssignmentProps) {
   const project = useProject()
   const datasets = useDatasets(project.id)
   const labels = useProjectLabels(project.id)

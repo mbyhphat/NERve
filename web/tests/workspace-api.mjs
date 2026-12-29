@@ -39,6 +39,12 @@ export async function installApi(page, t) {
       case 'user': return current
       case 'list_project_members': return rows('select * from list_project_members($1)', [body.p_project])
       case 'list_assignments': return rows('select * from list_assignments($1)', [body.p_project])
+      case 'bulk_assignment_samples':
+        return scalar('select bulk_assignment_samples($1,$2)', [body.p_dataset, body.p_sample_ids ?? null])
+      case 'create_bulk_assignment':
+        return scalar('select create_bulk_assignment($1,$2,$3,$4,$5)', [
+          body.p_dataset, body.p_name, JSON.stringify(body.p_allocations), body.p_exclude_completed, body.p_exclude_assigned,
+        ])
       case 'create_assignment':
         return scalar('select create_assignment($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [
           body.p_dataset, body.p_name, body.p_assignee, body.p_status ?? null, body.p_first, body.p_last ?? null,

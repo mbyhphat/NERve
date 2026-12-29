@@ -10,7 +10,7 @@ import { isAdmin } from '../projects/access'
 import { useAssignmentMembers } from '../projects/queries'
 import { useProject } from '../projects/useProject'
 import { SampleList } from '../review/Review'
-import { formatCount } from '../statistics/model'
+import { formatCount, percent } from '../statistics/model'
 import { AssignmentForm } from './AssignmentForm'
 
 export function Assignments({ userId }: { userId: string }) {
@@ -43,13 +43,20 @@ export function Assignments({ userId }: { userId: string }) {
   if (project.role === 'viewer') return <Empty title="Review access required">Ask a project admin for review access.</Empty>
   const current = assignments.data?.find(a => a.id === id)
   const list = assignments.data?.filter(a => !mine || a.assignee === userId) ?? []
+  const groups = new Map<string, typeof list>()
+  for (const a of list) {
+    const key = a.bulk_id ?? a.id
+    const group = groups.get(key)
+    if (group) group.push(a)
+    else groups.set(key, [a])
+  }
   const creating = admin && id === 'new'
   const assignee = (uid: string) => uid === userId ? 'You' : project.names.get(uid)
     ?? team.data?.find(m => m.user_id === uid)?.email ?? uid.slice(0, 8)
   return <>
     <PageHeading title={creating ? 'New assignment' : admin ? 'Assignments' : 'My assignments'}>
       {id ? <Button variant="outline" onClick={() => open()}><ArrowLeft />All assignments</Button>
-        : admin && <Button onClick={() => open('new')}><Plus />New assignment</Button>}
+        : admin && <Button onClick={() => { setMine(false); open('new') }}><Plus />New assignment</Button>}
     </PageHeading>
     {creating ? team.isError ? <Failure error={team.error} retry={team.refetch} />
       : team.data ? <AssignmentForm members={team.data} initialDataset={params.get('dataset')} open={open} /> : <Loading />
@@ -76,18 +83,37 @@ export function Assignments({ userId }: { userId: string }) {
       {!list.length ? <Empty title="No assignments">{admin && !mine
         ? 'Create an assignment to distribute samples for review.' : 'Assignments from your project admins will appear here.'}</Empty>
         : <section className="divide-y">
-          {list.map(a => <button key={a.id} className="list-row w-full flex-wrap text-left hover:bg-muted"
-            onClick={() => open(a.id, a.total > 0 && a.total === a.checked)}>
-            <div className="flex-1 min-w-40 wrap-anywhere">
-              <strong>{a.name}</strong>
-              <p className="text-sm">{a.dataset} · {assignee(a.assignee)} · {new Date(a.created_at).toLocaleDateString()}</p>
-            </div>
-            <div className="w-48 space-y-2">
-              <span className="text-sm">{formatCount(a.checked)} of {formatCount(a.total)} checked</span>
-              <progress className="report-progress" value={a.checked} max={a.total || 1} />
-            </div>
-            <ChevronRight size={18} />
-          </button>)}
+          {[...groups.entries()].map(([key, group]) => {
+            const first = group[0]
+            const grouped = admin && !mine && !!first.bulk_id
+            const items = group.map(a => <button key={a.id} className="list-row w-full flex-wrap text-left hover:bg-muted"
+              onClick={() => open(a.id, a.total > 0 && a.total === a.checked)}>
+              <div className="flex-1 min-w-40 wrap-anywhere">
+                <strong>{grouped ? assignee(a.assignee) : a.name}</strong>
+                <p className="text-sm">{grouped
+                  ? !a.checked ? 'Not started' : a.checked === a.total ? 'Completed' : 'In progress'
+                  : a.dataset + ' · ' + assignee(a.assignee) + ' · ' + new Date(a.created_at).toLocaleDateString()}</p>
+              </div>
+              <div className="w-48 space-y-2">
+                <span className="text-sm">{formatCount(a.checked)} of {formatCount(a.total)} checked</span>
+                <progress className="report-progress" value={a.checked} max={a.total || 1} />
+              </div>
+              <ChevronRight size={18} />
+            </button>)
+            if (!grouped) return items
+            const total = group.reduce((n, a) => n + a.total, 0)
+            const done = group.reduce((n, a) => n + a.checked, 0)
+            return <details key={key} open className="py-4">
+              <summary className="cursor-pointer wrap-anywhere">
+                <strong>{first.name}</strong> · {first.dataset} · {group.length} members
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                  <progress aria-label="Group progress" className="report-progress flex-1 min-w-32" value={done} max={total || 1} />
+                  <span>{percent(done, total)}% · {formatCount(done)} of {formatCount(total)} checked</span>
+                </div>
+              </summary>
+              <div className="mt-3 pl-4 border-l-2 divide-y">{items}</div>
+            </details>
+          })}
         </section>}
     </>}
   </>
