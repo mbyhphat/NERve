@@ -146,7 +146,7 @@ function Queue({ batch, items, userId }: { batch: Batch; items: Item[]; userId: 
   const labels = useProjectLabels(project.id)
   const [queue, choose] = useState<keyof typeof queues>('Pending')
   const [index, select] = useState<number>()
-  const [hidden, hide] = useState(true)
+  const [hidden, hide] = useState(false)
   const [reviewer, filter] = useState('')
   const [label, setLabel] = useState('')
   const [requested, request] = useState<string[]>([])

@@ -1426,6 +1426,15 @@ test('Quality batch keeps the excluded reviewer single, submits privately and ex
   await page.getByText('0% · 0 of 3 checked').waitFor()
   await button('Delete group').waitFor()
   assert.equal(await page.getByRole('button', { name: /^Delete assignment/ }).count(), 0)
+  await link('Settings')
+  const reviewers = ['An Nguyễn', 'Bình Trần']
+  for (const [i, name] of reviewers.entries()) {
+    const member = page.locator('.member-row').filter({hasText: people[i]})
+    await member.getByRole('button',{name:'Set name'}).click()
+    await page.getByLabel('Display name for ' + people[i]).fill(name)
+    await button('Save name').click()
+    await member.getByText(name,{exact:true}).waitFor()
+  }
   for (const email of people.slice(0,2)) {
     await button('Sign out').click()
     await login(email)
@@ -1454,8 +1463,14 @@ test('Quality batch keeps the excluded reviewer single, submits privately and ex
   await login(people[2])
   await page.getByRole('link',{name:/Quality Review/}).click()
   await button('Review next').click()
-  await page.getByLabel('Rater 1',{exact:true}).check()
-  await page.getByLabel('Rater 2',{exact:true}).check()
+  const hideNames = page.getByLabel('Hide reviewer names')
+  assert.equal(await hideNames.isChecked(), false)
+  for (const name of reviewers) await page.getByRole('button',{name: name + ' · User ID'}).waitFor()
+  await hideNames.check()
+  await page.getByRole('button',{name:/Rater 1 · User ID/}).waitFor()
+  await page.getByLabel('Rater 2',{exact:true}).waitFor()
+  await hideNames.uncheck()
+  for (const name of reviewers) await page.getByLabel(name,{exact:true}).check()
   await page.getByPlaceholder('Feedback for selected reviewers').fill('Please verify the entity again.')
   await button('Request changes').click()
   await button('Changes requested (1)').waitFor()
