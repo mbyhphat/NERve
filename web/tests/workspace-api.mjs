@@ -219,15 +219,15 @@ export async function installApi(page, t) {
   async function addReviewer() {
     await db.exec(`
       reset role;
-      insert into auth.users values ('22222222-2222-2222-2222-222222222222');
+      insert into auth.users(id,email,email_confirmed_at) values ('22222222-2222-2222-2222-222222222222','participant@example.org',now());
       set role authenticated;
       select set_project_member((select id from projects), '22222222-2222-2222-2222-222222222222', 'reviewer');
     `)
   }
-  async function submitReviewerAnswer(round) {
+  async function submitReviewerAnswer(round, count = 1) {
     await db.transaction(async tx => {
       await tx.exec("set local request.jwt.claim.sub = '22222222-2222-2222-2222-222222222222'")
-      await tx.query("select save_calibration($1,0,'[]',0)", [round])
+      for (let i = 0; i < count; i++) await tx.query("select save_calibration($1,$2,'[]',0)", [round, i])
       await tx.query("select advance_calibration($1,'submit')", [round])
     })
   }

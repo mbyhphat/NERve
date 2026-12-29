@@ -6,8 +6,10 @@ import { sampleNumber } from '../review/model'
 import { report, type Report, type Row } from './agreement'
 import { Comparison, type DecisionProps } from './Comparison'
 
-export function Results(props: DecisionProps & { items: Row['item'][]; members: string[]; close: () => void }) {
-  const { items, members, userId, editable, busy, close } = props
+export function Results(props: DecisionProps & {
+  items: Row['item'][]; members: string[]; close: () => void; applyAgreed?: (rows: Row[]) => void
+}) {
+  const { items, members, userId, editable, busy, close, applyAgreed } = props
   const [tab, setTab] = useState('Overview')
   const [index, select] = useState<number>()
   const [conflict, setConflict] = useState('')
@@ -17,6 +19,7 @@ export function Results(props: DecisionProps & { items: Row['item'][]; members: 
   const [sort, setSort] = useState('Agreement')
   const summary = useMemo(() => report(items, members), [items, members])
   const disputes = summary.rows.filter(row => row.groups.length > 1)
+  const agreed = summary.rows.filter(row => state(row) === 'Agreed' && row.item.current_sample && row.item.applied_version == null)
   const unresolved = disputes.filter(row => !row.item.decision)
   const different = summary.rows.filter(r => r.different).length
   const source = tab === 'Disagreements' ? disputes : summary.rows
@@ -69,6 +72,12 @@ export function Results(props: DecisionProps & { items: Row['item'][]; members: 
         Sample counts include any eligible pair. Final decisions never affect scores.</p>
       <div className="flex gap-3 flex-wrap">
         <Button onClick={() => changeTab('Disagreements')}>Review disagreements ({disputes.length})</Button>
+        {applyAgreed && <Button variant="outline" disabled={busy || !agreed.length} onClick={() => {
+          if (window.confirm('Accept & Apply ' + agreed.length + ' agreed ' + (agreed.length === 1 ? 'sample' : 'samples') +
+            '? This will replace dataset text and tags, mark the samples completed under your name and lock their decisions.')) {
+            applyAgreed(agreed)
+          }
+        }}>Accept &amp; Apply All Agreed</Button>}
         {editable && <Button variant="outline" disabled={busy || !!unresolved.length}
           onClick={() => { if (window.confirm('Close this round and lock decisions?')) close() }}>Close round</Button>}
       </div>

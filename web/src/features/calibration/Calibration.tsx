@@ -15,7 +15,7 @@ import { SampleDialog } from '../review/SampleDialog'
 import { sampleNumber, type Annotation, type Draft } from '../review/model'
 import { RoundForm } from './RoundForm'
 import { Results } from './Results'
-import type { Item, Round } from './agreement'
+import type { Item, Round, Row } from './agreement'
 
 const phases = { draft: 'Draft', active: 'In progress', discussion: 'Discussion', closed: 'Closed' }
 
@@ -132,6 +132,7 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
   const labels = useProjectLabels(project.id)
   const active = round.phase === 'active'
   const delegated = round.phase === 'discussion' && round.apply_reviewers?.includes(userId)
+  const canAccept = round.apply_reviewers && round.phase === 'discussion' && (admin || delegated)
   const assigned = round.participants.includes(userId)
   const submitted = round.submitted.includes(userId)
   const reviewing = active && assigned && !submitted
@@ -164,18 +165,19 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
       void client.invalidateQueries({ queryKey: key })
     }
   }
+  async function saveItem({ item, draft, note, applyVersion }: { item: Item; draft: Draft; note?: string; applyVersion?: number }) {
+    const { data, error } = await supabase.rpc('save_calibration', {
+      p_round: round.id, p_index: item.sample_index, p_version: item.answers[userId]?.version ?? 0,
+      p_annotations: draft.annotations.map(({ start, end, label, value }) => ({ start, end, label, value })),
+      p_decision: !active, p_note: note ?? '', p_text: draft.text,
+      ...(!active && { p_decision_version: item.decision_version }),
+      p_apply_version: applyVersion,
+    })
+    if (error) throw error
+    return data as Annotation[]
+  }
   const save = useMutation({
-    mutationFn: async ({ item, draft, note, applyVersion }: { item: Item; draft: Draft; note?: string; applyVersion?: number }) => {
-      const { data, error } = await supabase.rpc('save_calibration', {
-        p_round: round.id, p_index: item.sample_index, p_version: item.answers[userId]?.version ?? 0,
-        p_annotations: draft.annotations.map(({ start, end, label, value }) => ({ start, end, label, value })),
-        p_decision: !active, p_note: note ?? '', p_text: draft.text,
-        ...(!active && { p_decision_version: item.decision_version }),
-        p_apply_version: applyVersion,
-      })
-      if (error) throw error
-      return data as Annotation[]
-    },
+    mutationFn: saveItem,
     onError: () => {
       if (!active) return client.invalidateQueries({ queryKey })
     },
@@ -203,6 +205,30 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
     },
     onSuccess: refreshDataset,
     onSettled: () => client.invalidateQueries({ queryKey }),
+  })
+  const applyAgreed = useMutation({
+    mutationFn: async (agreed: Row[]) => {
+      const failed: string[] = []
+      const batchSize = 5
+      for (let i = 0; i < agreed.length; i += batchSize) {
+        const { data } = await supabase.auth.getSession()
+        if (data.session?.user.id !== userId) throw new Error('Session changed. Check the remaining agreed samples.')
+        const batch = agreed.slice(i, i + batchSize)
+        const results = await Promise.allSettled(batch.map(({ item, groups }) => saveItem({
+          item, draft: { text: groups[0].text, annotations: groups[0].tags }, applyVersion: item.current_sample!.version,
+        })))
+        results.forEach((result, index) => {
+          if (result.status === 'rejected') {
+            failed.push(sampleNumber(batch[index].item.sample_index) + ' · ' + formatSupabaseError(result.reason))
+          }
+        })
+      }
+      return { total: agreed.length, failed }
+    },
+    onSettled: () => {
+      refreshDataset()
+      return client.invalidateQueries({ queryKey })
+    },
   })
   const rows = items.data ?? []
   const current = rows.find(i => i.sample_index === index)
@@ -238,6 +264,15 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
         {!canDiscuss && <p>Requires at least two submissions.</p>}
       </div>}
       {advance.error && <p role="alert" className="text-destructive">{formatSupabaseError(advance.error)}</p>}
+      {applyAgreed.isPending && <p role="status">Applying agreed samples…</p>}
+      {applyAgreed.error && <p role="alert" className="text-destructive">{formatSupabaseError(applyAgreed.error)}</p>}
+      {applyAgreed.data && <div role="status">
+        Applied {applyAgreed.data.total - applyAgreed.data.failed.length} of {applyAgreed.data.total} agreed {applyAgreed.data.total === 1 ? 'sample' : 'samples'}.
+        {!!applyAgreed.data.failed.length && <details className="text-destructive">
+          <summary className="cursor-pointer">View failures ({applyAgreed.data.failed.length})</summary>
+          {applyAgreed.data.failed.map(message => <p key={message}>{message}</p>)}
+        </details>}
+      </div>}
     </section>
     {(reviewing || !active) && (items.isError ? <Failure error={items.error} retry={items.refetch} />
       : labels.isError ? <Failure error={labels.error} retry={labels.refetch} />
@@ -274,9 +309,10 @@ function RoundView({ round, userId, admin }: { round: Round; userId: string; adm
             complete: draft => save.mutate({ item: current, draft }),
           }} />}
       </> : <Results items={rows} members={round.submitted} labels={labels.data} userId={userId}
-        editable={admin && round.phase === 'discussion'} busy={save.isPending || advance.isPending || apply.isPending}
+        editable={admin && round.phase === 'discussion'} busy={save.isPending || advance.isPending || apply.isPending || applyAgreed.isPending}
         apply={admin || delegated ? apply.mutate : undefined}
-        accept={round.apply_reviewers && round.phase === 'discussion' && (admin || delegated) ? (item, draft, note) =>
+        applyAgreed={canAccept ? applyAgreed.mutate : undefined}
+        accept={canAccept ? (item, draft, note) =>
           save.mutate({ item, draft, note, applyVersion: item.current_sample!.version }) : undefined}
         close={() => advance.mutate('close')} error={error} reset={() => { save.reset(); apply.reset() }}
         resolve={(item, draft, note, done) => save.mutate({ item, draft, note }, { onSuccess: done })} />)}
