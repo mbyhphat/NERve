@@ -1,6 +1,20 @@
-# <img src="web/public/favicon.svg" width="30" alt=""> Annotation Workspace
+# <img src="web/public/nerve.svg" width="225" alt="NERve">
 
-Review text annotations as a team. Import JSON datasets, compare reviewers’ labels in calibration rounds, track progress, and export the reviewed data.
+**NERve is a web app for teams that label and review text for named entity recognition (NER).** Reviewers mark where entities such as people, organizations, and locations appear in text and check that each one has the right label.
+
+## How it works
+
+1. **Import** a JSON dataset with or without existing annotations.
+2. **Assign** samples to reviewers and track their progress.
+3. **Review** entity boundaries and labels, compare reviewers’ answers, and resolve disagreements.
+4. **Export** the reviewed dataset as JSON for model training.
+
+## Team review features
+
+- **Cross-review** — Assign the same samples to multiple reviewers for independent annotation. Choose how many samples they share and how many reviewers check each one.
+- **Second-pass review** — Assign completed samples to another reviewer to confirm or correct the existing labels.
+- **Blind calibration** — Have reviewers label the same text without seeing the original tags, then compare their answers and agree on how to handle tricky cases.
+- **Quality control** — Send disagreements and flagged samples to a manager for review. Managers can also audit a random selection of samples.
 
 ## Set up Supabase
 
@@ -18,7 +32,7 @@ npx supabase functions deploy invite-member
 In **Authentication → Users**, create the owner account and copy its UID. Replace `OWNER_UID` below and run this query once in the **SQL Editor**.
 
 ```sql
-select private.bootstrap_project('OWNER_UID'::uuid, 'Annotation Workspace');
+select private.bootstrap_project('OWNER_UID'::uuid, 'NERve');
 ```
 
 ## Run locally

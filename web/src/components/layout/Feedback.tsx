@@ -22,13 +22,5 @@ export function Empty({ title, children }: { title: string; children: ReactNode 
 }
 
 export function Brand() {
-  return (
-    <div className="brand">
-      <svg viewBox="0 0 36 36" width="32" height="32" fill="none" aria-hidden="true">
-        <path d="M11 4H3v28h8m14-28h8v28h-8" stroke="currentColor" strokeWidth="3" />
-        <path d="m11 25 7-16 7 16m-11-5h8" stroke="currentColor" strokeWidth="3" />
-      </svg>
-      <span>Annotation <strong>Workspace</strong></span>
-    </div>
-  )
+  return <img className="brand" src="/nerve.svg" alt="NERve" width="150" height="40" />
 }

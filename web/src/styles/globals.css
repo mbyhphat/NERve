@@ -77,8 +77,6 @@
 }
 
 @layer components {
-  .brand { @apply flex items-center gap-2 whitespace-nowrap; font-size: 19px; }
-  .brand svg { color: var(--teal); }
   .center-screen { @apply min-h-svh grid grid-cols-1 place-items-center p-6; }
   .center-screen .panel { @apply border-l-4 border-l-primary; }
   .center-screen pre { color: var(--teal); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -143,7 +141,7 @@
   .rail button { --ink: white; --teal: var(--cyan); }
   .rail .account [role=alert] { color: #ffb9b1; }
   .rail-heading { @apply flex justify-between items-center px-5 h-22 shrink-0; }
-  .rail .brand svg { color: var(--cyan); }
+  .rail .brand { color-scheme: dark; }
   .rail-body { @apply flex flex-col flex-1; }
   .eyebrow { @apply text-sm font-medium block mb-2; color: var(--navy-muted); }
   .switcher { @apply mx-5 pt-5 border-t mb-6; }
