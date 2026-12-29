@@ -177,6 +177,20 @@ begin
     perform public.create_assignment(run.dataset_id,'Conflict',owner_id,p_sample_ids=>array[sid]);
     raise exception 'assigned twice';
   exception when raise_exception then assert sqlerrm like 'Some samples%'; end;
+  perform set_config('request.jwt.claim.sub',outsider::text,true);
+  begin
+    perform delete_assignment(aid);
+    raise exception 'another project owner deleted an assignment';
+  exception when raise_exception then assert sqlerrm='not_allowed'; end;
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  perform delete_assignment(aid);
+  assert not exists(select from list_assignments(project) where id=aid);
+  perform set_config('request.jwt.claim.sub',owner_id::text,true);
+  begin
+    perform complete_assignment_sample(aid,sid,1);
+    raise exception 'checked an item after deletion';
+  exception when raise_exception then assert sqlerrm='Assignment item unavailable.'; end;
+  aid := create_assignment(run.dataset_id,'By ID',owner_id,p_sample_ids=>array[sid]);
   perform public.delete_dataset(run.dataset_id);
   reset role;
   assert not exists(select from private.assignments where dataset_id=run.dataset_id);

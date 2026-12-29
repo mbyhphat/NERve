@@ -427,11 +427,16 @@ export type Database = {
         }
         Returns: string
       }
+      delete_assignment: {
+        Args: { p_id: string; p_group?: boolean }
+        Returns: undefined
+      }
       list_assignments: {
         Args: { p_project: string }
         Returns: {
           id: string; dataset_id: string; dataset: string; name: string
           assignee: string; created_at: string; total: number; checked: number; bulk_id: string | null; quality: boolean
+          unstarted: boolean
         }[]
       }
       list_assignment_samples: {

@@ -50,6 +50,9 @@ export async function installApi(page, t) {
         [body.p_assignment,body.p_sample,body.p_revision,JSON.stringify(body.p_body),body.p_flag ?? null,body.p_draft ?? false])
       case 'decide_quality': return scalar('select decide_quality($1,$2,$3,$4,$5,$6,$7)',
         [body.p_batch,body.p_sample,body.p_version,body.p_action,JSON.stringify(body.p_body ?? null),body.p_note ?? '',body.p_reviewers ?? []])
+      case 'delete_assignment':
+        await rows('select delete_assignment($1,$2)', [body.p_id, body.p_group])
+        return null
       case 'list_assignments': return rows('select * from list_assignments($1)', [body.p_project])
       case 'bulk_assignment_samples':
         return scalar('select bulk_assignment_samples($1,$2)', [body.p_dataset, body.p_sample_ids ?? null])

@@ -1,14 +1,18 @@
 import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ChevronRight, Plus } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { Empty, Failure, Loading } from '@/components/layout/Feedback'
 import { PageHeading } from '@/components/layout/PageHeading'
 import { Button } from '@/components/ui/button'
+import { supabase } from '@/lib/supabase/client'
+import { formatSupabaseError } from '@/lib/supabase/errors'
 import { isAdmin, projectPath } from '../projects/access'
 import { useAssignments } from './queries'
 import { useAssignmentMembers } from '../projects/queries'
 import { useProject } from '../projects/useProject'
 import { QualityTasks } from '../quality/QualityTasks'
+import { refresh } from '../quality/api'
 import { SampleList } from '../review/Review'
 import { formatCount, percent } from '../statistics/model'
 import { AssignmentForm } from './AssignmentForm'
@@ -21,10 +25,23 @@ export function Assignments({ userId }: { userId: string }) {
   const id = params.get('assignment')
   const checked = params.get('view') === 'checked'
   const assignments = useAssignments(!id)
+  const client = useQueryClient()
+  const deletion = useMutation({
+    mutationFn: async ({ target, group }: { target: string; group: boolean }) => {
+      const { error } = await supabase.rpc('delete_assignment', { p_id: target, p_group: group })
+      if (error) throw error
+    },
+    onSuccess: (_, { target }) => {
+      if (id === target) open()
+      refresh(client)
+    },
+    onError: () => { void assignments.refetch() },
+  })
   const activity = (dataset: string, scope: string) => <Link className="inline-block text-link underline"
     to={projectPath(project.id, 'statistics') + '?dataset=' + dataset + '&activity=' + scope}>Daily activity</Link>
   const team = useAssignmentMembers(project.id, admin)
   function open(next?: string, showChecked = false) {
+    if (deletion.isError) deletion.reset()
     const search = new URLSearchParams(params)
     if (next) search.set('assignment', next)
     else search.delete('assignment')
@@ -45,11 +62,32 @@ export function Assignments({ userId }: { userId: string }) {
   const creating = admin && id === 'new'
   const assignee = (uid: string) => uid === userId ? 'You' : project.names.get(uid)
     ?? team.data?.find(m => m.user_id === uid)?.email ?? uid.slice(0, 8)
+  function deleteButton(rows: typeof list, mode: 'row' | 'detail' | 'group') {
+    const first = rows[0]
+    const group = mode === 'group'
+    const compact = mode === 'row'
+    const target = group ? first.bulk_id : first.id
+    if (!admin || !target || (!group && first.quality) || !rows.every(a => a.unstarted)) return null
+    const label = group ? 'Delete group' : 'Delete assignment'
+    const who = group ? rows.length + (rows.length === 1 ? ' assignment' : ' assignments') : assignee(first.assignee)
+    const count = rows.reduce((sum, a) => sum + a.total, 0)
+    return <Button variant="destructive" size={compact ? 'icon-sm' : 'sm'} disabled={deletion.isPending}
+      aria-label={compact ? label + ' ' + first.name + ' for ' + who : label}
+      title={label} onClick={() => {
+        if (window.confirm(label + ' “' + first.name + '” from “' + first.dataset + '”?\n\n' +
+          who + ' · ' + formatCount(count) + (count === 1 ? ' assigned check.\n' : ' assigned checks.\n') +
+          (first.quality ? 'This also removes the linked quality batch.\n' : '') +
+          'Samples, labels and review history will stay in the dataset. This cannot be undone.')) {
+          deletion.mutate({ target, group })
+        }
+      }}><Trash2 />{!compact && label}</Button>
+  }
   return <>
     <PageHeading title={creating ? 'New assignment' : admin ? 'Assignments' : 'My assignments'}>
       {id ? <Button variant="outline" onClick={() => open()}><ArrowLeft />All assignments</Button>
         : admin && <Button onClick={() => { setMine(false); open('new') }}><Plus />New assignment</Button>}
     </PageHeading>
+    {deletion.isError && <p role="alert" className="text-destructive">{formatSupabaseError(deletion.error)}</p>}
     {creating ? team.isError ? <Failure error={team.error} retry={team.refetch} />
       : team.data ? <AssignmentForm members={team.data} initialDataset={params.get('dataset')} open={open} /> : <Loading />
     : assignments.isPending ? <Loading />
@@ -58,7 +96,10 @@ export function Assignments({ userId }: { userId: string }) {
       <section className="space-y-3 wrap-anywhere">
         <div className="section-heading">
           <h2>{current.name}</h2>
-          {admin && activity(current.dataset_id, current.id)}
+          {admin && <div className="flex flex-wrap items-center gap-4">
+            {activity(current.dataset_id, current.id)}
+            {deleteButton([current], 'detail')}
+          </div>}
         </div>
         <p>{current.dataset} · {assignee(current.assignee)} · {formatCount(current.checked)} of {formatCount(current.total)} checked</p>
         <progress aria-label="Assignment progress" className="report-progress" value={current.checked} max={current.total || 1} />
@@ -84,20 +125,23 @@ export function Assignments({ userId }: { userId: string }) {
           {[...groups.entries()].map(([key, group]) => {
             const first = group[0]
             const grouped = admin && !mine && !!first.bulk_id
-            const items = group.map(a => <button key={a.id} className="list-row w-full flex-wrap text-left hover:bg-muted"
-              onClick={() => open(a.id, a.total > 0 && a.total === a.checked)}>
-              <div className="flex-1 min-w-40 wrap-anywhere">
-                <strong>{grouped ? assignee(a.assignee) : a.name}</strong>
-                <p className="text-sm">{grouped
-                  ? !a.checked ? 'Not started' : a.checked === a.total ? 'Completed' : 'In progress'
-                  : a.dataset + ' · ' + assignee(a.assignee) + ' · ' + new Date(a.created_at).toLocaleDateString()}</p>
-              </div>
-              <div className="w-48 space-y-2">
-                <span className="text-sm">{formatCount(a.checked)} of {formatCount(a.total)} checked</span>
-                <progress className="report-progress" value={a.checked} max={a.total || 1} />
-              </div>
-              <ChevronRight size={18} />
-            </button>)
+            const items = group.map(a => <div key={a.id} className="flex items-center gap-2">
+              <button className="list-row min-w-0 flex-1 flex-wrap text-left hover:bg-muted"
+                onClick={() => open(a.id, a.total > 0 && a.total === a.checked)}>
+                <div className="flex-1 min-w-40 wrap-anywhere">
+                  <strong>{grouped ? assignee(a.assignee) : a.name}</strong>
+                  <p className="text-sm">{grouped
+                    ? (a.unstarted ?? !a.checked) ? 'Not started' : a.total && a.checked === a.total ? 'Completed' : 'In progress'
+                    : a.dataset + ' · ' + assignee(a.assignee) + ' · ' + new Date(a.created_at).toLocaleDateString()}</p>
+                </div>
+                <div className="w-48 max-w-full space-y-2">
+                  <span className="text-sm">{formatCount(a.checked)} of {formatCount(a.total)} checked</span>
+                  <progress className="report-progress" value={a.checked} max={a.total || 1} />
+                </div>
+                <ChevronRight size={18} />
+              </button>
+              {deleteButton([a], 'row')}
+            </div>)
             if (!grouped) return items
             const total = group.reduce((n, a) => n + a.total, 0)
             const done = group.reduce((n, a) => n + a.checked, 0)
@@ -109,9 +153,12 @@ export function Assignments({ userId }: { userId: string }) {
                   <span>{percent(done, total)}% · {formatCount(done)} of {formatCount(total)} checked</span>
                 </div>
               </summary>
-              <div className="mt-3 flex flex-wrap gap-4">{activity(first.dataset_id, key)}
+              <div className="mt-3 flex flex-wrap items-center gap-4">{activity(first.dataset_id, key)}
                 {first.quality && <Link className="text-sm text-link underline" to={projectPath(project.id,'quality')+'?batch='+key}>Quality review</Link>}
+                {deleteButton(group, 'group')}
               </div>
+              {first.quality && group.every(a => a.unstarted) &&
+                <p className="mt-2 text-sm">Quality assignments share tasks and can only be deleted as a group.</p>}
               <div className="mt-3 pl-4 border-l-2 divide-y">{items}</div>
             </details>
           })}

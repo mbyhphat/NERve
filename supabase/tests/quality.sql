@@ -30,6 +30,15 @@ begin
   exception when raise_exception then assert sqlerrm like 'Check cross%'; end;
   batch:=create_quality_batch(run.dataset_id,'batch',cfg,plan);
   select id into aa from list_assignments(project) where quality and assignee=a;
+  begin
+    perform delete_assignment(aa);
+    raise exception 'removed one member from shared tasks';
+  exception when raise_exception then assert sqlerrm like 'Quality assignments%'; end;
+  perform delete_assignment(batch,true);
+  assert not exists(select from list_assignments(project));
+  assert jsonb_array_length(quality_batches(project))=0;
+  batch:=create_quality_batch(run.dataset_id,'batch',cfg,plan);
+  select id into aa from list_assignments(project) where quality and assignee=a;
   select id into ab from list_assignments(project) where quality and assignee=b;
   select id into am from list_assignments(project) where quality and assignee=manager_id;
   assert aa is not null and ab is not null and am is not null;
@@ -56,6 +65,13 @@ begin
     raise exception 'viewed report';
   exception when raise_exception then assert sqlerrm='not_allowed'; end;
   perform submit_quality_task(aa,ids[1],0,draft,null,true);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  assert (select checked=0 and not unstarted from list_assignments(project) where id=aa);
+  begin
+    perform delete_assignment(batch,true);
+    raise exception 'discarded a private draft';
+  exception when raise_exception then assert sqlerrm like 'Cannot delete%'; end;
+  perform set_config('request.jwt.claim.sub',a::text,true);
   assert quality_tasks(aa)->0->'draft'=draft;
   perform submit_quality_task(aa,ids[1],0,draft);
   perform submit_quality_task(aa,ids[2],0,draft);
