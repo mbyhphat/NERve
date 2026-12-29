@@ -20,7 +20,7 @@ begin
   perform public.import_sample_batch(run.id, run.file_sha256, 0, rows);
 
   perform set_config('request.jwt.claim.sub', reviewer::text, true);
-  assert not exists(select from public.daily_completions(run.dataset_id, 'UTC'));
+  assert (select count(*) from public.daily_completions(run.dataset_id, 'UTC')) = 14;
   item := public.open_sample(run.dataset_id);
   sample := (item ->> 'id')::uuid;
   token := (item ->> 'lock_token')::uuid;
@@ -33,6 +33,13 @@ begin
     raise exception 'reviewer kept the sample open';
   exception when raise_exception then assert sqlerrm = 'not_allowed'; end;
   perform public.save_sample(sample, token, 1, 'one', '[]');
+  assert (select sum(completed) from public.daily_completions(run.dataset_id,'UTC')) = 1;
+  begin
+    perform public.create_export_batch(run.dataset_id,'completed');
+    raise exception 'reviewer exported dataset';
+  exception when raise_exception then assert sqlerrm = 'not_allowed'; end;
+  perform set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
+  assert not exists(select from public.daily_completions(run.dataset_id, 'UTC'));
 
   perform set_config('request.jwt.claim.sub', owner_id::text, true);
   assert (select count(*) from public.daily_completions(run.dataset_id,'Asia/Ho_Chi_Minh')) = 14;

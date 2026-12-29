@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { supabase } from '@/lib/supabase/client'
 import { useAssignments } from '../assignments/queries'
+import { isAdmin } from '../projects/access'
 import { useAssignmentMembers } from '../projects/queries'
 import { useProject } from '../projects/useProject'
 import { activityDate, activityDates, activityTimeZone, checkTime, offsetDay, summarizeActivity, type ActivityReport } from './activityModel'
@@ -23,24 +24,24 @@ function ProgressCells({ row }: { row: ActivityReport['team'] }) {
 
 type DayViewProps = { report: ActivityReport; day: string; select: (day: string) => void }
 
-function DailyChecks({ report, day, select }: DayViewProps) {
+function DailyChecks({ report, day, select }: { report: ActivityReport; day: string; select?: (day: string) => void }) {
   const { rows, team, dates } = report
   const peak = rows.reduce((max, row) => Math.max(max, ...row.counts), 1)
   const fixed = 'sticky left-0 z-10 bg-background max-w-40 truncate'
   return <section className="panel padded">
     <h2>Daily checks</h2>
     <p>Each sample counts once per assignment. Progress includes all checks through {dates.at(-1)} for current assignments.
-      Select a date for details.</p>
+      {select && ' Select a date for details.'}</p>
     <Table aria-label="Daily checks" className="tabular-nums">
       <TableHeader><TableRow>
         <TableHead className={fixed}>Reviewer</TableHead>
         <TableHead>In range</TableHead><TableHead>Progress</TableHead>
         <TableHead>Active days</TableHead><TableHead>Avg / active day</TableHead>
-        {dates.map(d => <TableHead key={d} className="p-0">
-          <button className="px-2 py-3 hover:underline aria-pressed:bg-teal-800 aria-pressed:text-white"
+        {dates.map(d => <TableHead key={d} className={select ? 'p-0' : undefined}>
+          {select ? <button className="px-2 py-3 hover:underline aria-pressed:bg-teal-800 aria-pressed:text-white"
             aria-pressed={d === day} aria-label={'Details for ' + d} onClick={() => select(d)}>
             {d.slice(5).replace('-', '/')}
-          </button>
+          </button> : d.slice(5).replace('-', '/')}
         </TableHead>)}
       </TableRow></TableHeader>
       <TableBody>{rows.map(row => <TableRow key={row.id}>
@@ -97,9 +98,11 @@ export function DailyActivity({ datasetId, scope, onScope }: {
   datasetId: string; scope: string; onScope: (value: string) => void
 }) {
   const project = useProject()
-  const assignments = useAssignments(true)
-  const members = useAssignmentMembers(project.id, true)
-  const name = (id: string) => project.names.get(id) ?? members.data?.find(m => m.user_id === id)?.email ?? id.slice(0, 8)
+  const admin = isAdmin(project.role)
+  const assignments = useAssignments(true, admin)
+  const members = useAssignmentMembers(project.id, admin)
+  const name = (id: string) => project.names.get(id)
+    ?? (admin ? members.data?.find(m => m.user_id === id)?.email : undefined) ?? id.slice(0, 8)
   const list = assignments.data?.filter(a => a.dataset_id === datasetId) ?? []
   const groups = new Map(list.flatMap(a => a.bulk_id ? [[a.bulk_id, a] as const] : []))
   const valid = scope === 'all' || groups.has(scope) || list.some(a => a.id === scope)
@@ -113,26 +116,30 @@ export function DailyActivity({ datasetId, scope, onScope }: {
   const dates = activityDates(from, to)
   const day = dates.includes(selected) ? selected : to
   const query = useQuery({
-    queryKey: ['statistics', datasetId, 'activity', scope, from, to, activityTimeZone],
-    enabled: valid && !!dates.length && !!list.length,
+    queryKey: ['statistics', datasetId, admin ? 'activity' : 'summary', scope, from, to, activityTimeZone],
+    enabled: valid && !!dates.length && (!admin || !!list.length),
     refetchInterval: 30000,
     queryFn: async ({ signal }) => {
-      const { data, error } = await supabase.rpc('assignment_daily_activity', {
-        p_dataset_id: datasetId, p_assignment: scope === 'all' ? undefined : scope,
-        p_from: from, p_to: to, p_timezone: activityTimeZone,
-      }).abortSignal(signal)
+      const range = { p_dataset_id: datasetId, p_from: from, p_to: to }
+      const request = admin
+        ? supabase.rpc('assignment_daily_activity', {
+          ...range, p_assignment: scope === 'all' ? undefined : scope, p_timezone: activityTimeZone,
+        })
+        : supabase.rpc('assignment_daily_summary', range)
+      const { data, error } = await request.abortSignal(signal)
       if (error) throw error
       return data
     },
   })
-  if (assignments.isPending) return <Loading />
-  if (assignments.isError) return <Failure error={assignments.error} retry={assignments.refetch} />
-  if (!list.length) return <Empty title="No assignments">Create an assignment for this dataset to track daily checks.</Empty>
+  if (admin && assignments.isPending) return <Loading />
+  if (admin && assignments.isError) return <Failure error={assignments.error} retry={assignments.refetch} />
+  if (admin && !list.length) return <Empty title="No assignments">Create an assignment for this dataset to track daily checks.</Empty>
+  if (!admin && query.data?.length === 0) return <Empty title="No assignments">No assignments for this dataset yet.</Empty>
   const report = summarizeActivity(query.data ?? [], dates, name)
   return <>
     <div className="space-y-3">
       <div className="flex flex-wrap gap-4">
-        <label className="min-w-0 basis-64 grow space-y-1">Assignment
+        {admin && <label className="min-w-0 basis-64 grow space-y-1">Assignment
           <div className="relative">
             <select aria-label="Assignment" value={scope} onChange={e => onScope(e.target.value)}>
               {!valid && <option value={scope} disabled>Unavailable assignment</option>}
@@ -150,7 +157,7 @@ export function DailyActivity({ datasetId, scope, onScope }: {
             </select>
             <ChevronDown size={16} />
           </div>
-        </label>
+        </label>}
         <label className="basis-44 grow space-y-1">Date range
           <div className="relative">
             <select aria-label="Date range" value={preset} onChange={e => {
@@ -174,8 +181,8 @@ export function DailyActivity({ datasetId, scope, onScope }: {
     {valid && !!dates.length && (query.isPending ? <Loading />
       : query.isError ? <Failure error={query.error} retry={query.refetch} />
       : <>
-        <DailyChecks report={report} day={day} select={select} />
-        <DayDetails report={report} day={day} select={select} />
+        <DailyChecks report={report} day={day} select={admin ? select : undefined} />
+        {admin && <DayDetails report={report} day={day} select={select} />}
         <CumulativeChart report={report} />
       </>)}
   </>

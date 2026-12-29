@@ -14,6 +14,7 @@ import { Brand } from './Feedback'
 
 const workspace = [
   { path: 'overview', label: 'Overview', Icon: LayoutDashboard },
+  { path: 'statistics', label: 'Statistics', Icon: ChartColumn },
   { path: 'datasets', label: 'Datasets', Icon: Database },
   { path: 'review', label: 'Review', Icon: ScanText },
   { path: 'values', label: 'Unique values', Icon: ListFilter },
@@ -22,7 +23,6 @@ const workspace = [
 const admin = [
   { path: 'imports', label: 'Imports', Icon: ArrowDownToLine },
   { path: 'exports', label: 'Exports', Icon: ArrowUpFromLine },
-  { path: 'statistics', label: 'Statistics', Icon: ChartColumn },
   { path: 'settings', label: 'Settings', Icon: Settings2 },
 ]
 
@@ -113,7 +113,7 @@ export function WorkspaceLayout({ project, projects, email, userId }: {
         </div>
       </aside>
       <div className="min-w-0">
-        <main id="main" tabIndex={-1} className="content"><Outlet context={{ ...project, names }} /></main>
+        <main id="main" tabIndex={-1} className="content"><Outlet context={{ ...project, names, qualityManager: manager }} /></main>
       </div>
     </div>
   )

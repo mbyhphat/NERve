@@ -64,6 +64,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
       <Route path="/projects/:projectId" element={<ProjectRoute projects={projects} email={email} userId={userId} memoryKey={memoryKey} />}>
         <Route index element={<Navigate replace to="overview" />} />
         <Route path="overview" element={<Overview />} />
+        <Route path="statistics" element={<Statistics />} />
         <Route path="datasets" element={<Datasets />} />
         <Route path="review" element={<Review userId={userId} />} />
         <Route path="assignments" element={<Assignments userId={userId} />} />
@@ -73,7 +74,6 @@ export default function Workspace({ userId, email }: { userId: string; email: st
         <Route element={<AdminOnly />}>
           <Route path="imports" element={<Activity kind="imports" />} />
           <Route path="exports" element={<Activity kind="exports" />} />
-          <Route path="statistics" element={<Statistics />} />
           <Route path="new" element={<NewProject userId={userId} />} />
           <Route path="settings" element={<Settings userId={userId} />} />
         </Route>

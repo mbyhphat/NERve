@@ -5,7 +5,7 @@ import { Failure, Loading } from '@/components/layout/Feedback'
 import { DatasetScope } from '@/features/datasets/DatasetScope'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { supabase } from '@/lib/supabase/client'
-import { projectPath } from '../projects/access'
+import { isAdmin, projectPath } from '../projects/access'
 import { useProject } from '../projects/useProject'
 import { ReviewerId } from '../review/ReviewerId'
 import { completionPercent, formatCount } from './model'
@@ -56,7 +56,8 @@ function Report({ datasetId }: { datasetId: string }) {
       <section className="panel padded">
         <div className="section-heading">
           <h2>{completionPercent(stats.completed, stats.total)}% complete</h2>
-          <Link className="text-link underline" to={projectPath(project.id, 'exports') + '?dataset=' + datasetId}>Export dataset</Link>
+          {isAdmin(project.role) && <Link className="text-link underline"
+            to={projectPath(project.id, 'exports') + '?dataset=' + datasetId}>Export dataset</Link>}
         </div>
         <progress aria-label="Dataset completion" className="report-progress" value={stats.completed} max={stats.total || 1} />
         <div className="flex flex-wrap gap-x-6 gap-y-2">
@@ -90,6 +91,7 @@ function Report({ datasetId }: { datasetId: string }) {
 }
 
 export function Statistics() {
+  const project = useProject()
   const [params, setParams] = useSearchParams()
   const scope = params.get('activity')
   return <DatasetScope title="Statistics">{id => <>
@@ -97,11 +99,11 @@ export function Statistics() {
       <button aria-pressed={!scope} onClick={() => setParams({ dataset: id })}>Dataset overview</button>
       <button aria-pressed={!!scope} onClick={() => setParams({ dataset: id, activity: scope || 'all' })}>Daily activity</button>
     </div>
-    <div className="flex flex-wrap gap-4">
+    {project.qualityManager && <div className="flex flex-wrap gap-4">
       <Link className="text-link underline" to={'../quality?view=agreement&dataset=' + id}>Agreement</Link>
       <Link className="text-link underline" to={'../quality?view=audit&dataset=' + id}>Quality audit</Link>
-    </div>
-    {scope ? <DailyActivity datasetId={id} scope={scope}
+    </div>}
+    {scope ? <DailyActivity datasetId={id} scope={isAdmin(project.role) ? scope : 'all'}
       onScope={activity => setParams({ dataset: id, activity }, { replace: true })} /> : <Report datasetId={id} />}
   </>}</DatasetScope>
 }

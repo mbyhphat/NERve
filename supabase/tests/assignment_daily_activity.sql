@@ -3,6 +3,8 @@ do $test$
 declare
   owner_id uuid := gen_random_uuid();
   member_id uuid := gen_random_uuid();
+  viewer_id uuid := gen_random_uuid();
+  actor uuid;
   project uuid;
   run public.import_runs;
   batch uuid := gen_random_uuid();
@@ -11,11 +13,12 @@ declare
   ids uuid[];
   row_data record;
 begin
-  insert into auth.users(id) values(owner_id),(member_id);
+  insert into auth.users(id) values(owner_id),(member_id),(viewer_id);
   project := private.bootstrap_project(owner_id,'Team');
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   set local role authenticated;
   perform set_project_member(project,member_id,'reviewer');
+  perform set_project_member(project,viewer_id,'viewer');
   run := begin_dataset_import(project,'Fold',repeat('a',64),5);
   perform import_sample_batch(run.id,run.file_sha256,0,'[
     {"source_text":"One","language":"en","privacy_mask":[]},
@@ -61,10 +64,23 @@ begin
     perform assignment_daily_activity(run.dataset_id,current_date,current_date-1,'UTC');
     raise exception 'reversed dates accepted';
   exception when raise_exception then assert sqlerrm like 'Choose a valid%'; end;
-  perform set_config('request.jwt.claim.sub',member_id::text,true);
+  foreach actor in array array[member_id,viewer_id] loop
+    perform set_config('request.jwt.claim.sub',actor::text,true);
+    select * into strict row_data from assignment_daily_summary(run.dataset_id,'2026-12-02','2026-12-03')
+      where reviewer=member_id;
+    assert row_data.assigned=4 and row_data.prior_checks=1;
+    assert row_data.days='{"2026-12-02":{"checked":2}}'::jsonb;
+    assert (select assigned=1 and prior_checks=0 and days='{}'::jsonb
+      from assignment_daily_summary(run.dataset_id,'2026-12-02','2026-12-03') where reviewer=owner_id);
+    begin
+      perform assignment_daily_activity(run.dataset_id,current_date,current_date,'UTC',task);
+      raise exception 'member saw detailed report';
+    exception when raise_exception then assert sqlerrm='not_allowed'; end;
+  end loop;
+  perform set_config('request.jwt.claim.sub',gen_random_uuid()::text,true);
   begin
-    perform assignment_daily_activity(run.dataset_id,current_date,current_date,'UTC',task);
-    raise exception 'reviewer saw team report';
+    perform assignment_daily_summary(run.dataset_id,current_date,current_date);
+    raise exception 'non-member saw summary';
   exception when raise_exception then assert sqlerrm='not_allowed'; end;
 end $test$;
 rollback;
