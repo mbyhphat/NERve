@@ -7,8 +7,18 @@ type Day = {
   added?: number; removed?: number; edited?: number
 }
 
-export function localDate(now = new Date()) {
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+export const activityTimeZone = 'Asia/Ho_Chi_Minh'
+const calendar = new Intl.DateTimeFormat('sv-SE', { timeZone: activityTimeZone })
+const clock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: activityTimeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+})
+
+export function activityDate(date = new Date()) {
+  return calendar.format(date)
+}
+
+export function checkTime(timestamp?: string) {
+  return timestamp ? clock.format(new Date(timestamp)) : '—'
 }
 
 // Use UTC only for arithmetic on calendar dates, independent of daylight saving.

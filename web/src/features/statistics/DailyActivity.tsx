@@ -8,7 +8,7 @@ import { supabase } from '@/lib/supabase/client'
 import { useAssignments } from '../assignments/queries'
 import { useAssignmentMembers } from '../projects/queries'
 import { useProject } from '../projects/useProject'
-import { activityDates, localDate, offsetDay, summarizeActivity, type ActivityReport } from './activityModel'
+import { activityDate, activityDates, activityTimeZone, checkTime, offsetDay, summarizeActivity, type ActivityReport } from './activityModel'
 import { completionPercent, formatCount } from './model'
 import { CumulativeChart } from './CumulativeChart'
 
@@ -61,7 +61,6 @@ function DailyChecks({ report, day, select }: DayViewProps) {
 }
 
 function DayDetails({ report, day, select }: DayViewProps) {
-  const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   return <section className="panel padded">
     <div className="section-heading">
       <h2>Day details</h2>
@@ -82,8 +81,8 @@ function DayDetails({ report, day, select }: DayViewProps) {
         return <TableRow key={row.id}>
           <TableCell className="sticky left-0 max-w-40 truncate bg-background" title={row.name}>{row.name}</TableCell>
           <TableCell>{formatCount(d.checked ?? 0)}</TableCell>
-          <TableCell>{d.first_check ? time.format(new Date(d.first_check)) : '—'}</TableCell>
-          <TableCell>{d.last_check ? time.format(new Date(d.last_check)) : '—'}</TableCell>
+          <TableCell>{checkTime(d.first_check)}</TableCell>
+          <TableCell>{checkTime(d.last_check)}</TableCell>
           {[d.changed, d.revised, d.text_edits, d.added, d.removed, d.edited].map((n, i) =>
             <TableCell key={i}>{formatCount(n ?? 0)}</TableCell>)}
         </TableRow>
@@ -104,8 +103,7 @@ export function DailyActivity({ datasetId, scope, onScope }: {
   const list = assignments.data?.filter(a => a.dataset_id === datasetId) ?? []
   const groups = new Map(list.flatMap(a => a.bulk_id ? [[a.bulk_id, a] as const] : []))
   const valid = scope === 'all' || groups.has(scope) || list.some(a => a.id === scope)
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
-  const today = localDate()
+  const today = activityDate()
   const [preset, setPreset] = useState('7')
   const [start, setStart] = useState(offsetDay(today, -6))
   const [end, setEnd] = useState(today)
@@ -115,13 +113,13 @@ export function DailyActivity({ datasetId, scope, onScope }: {
   const dates = activityDates(from, to)
   const day = dates.includes(selected) ? selected : to
   const query = useQuery({
-    queryKey: ['statistics', datasetId, 'activity', scope, from, to, zone],
+    queryKey: ['statistics', datasetId, 'activity', scope, from, to, activityTimeZone],
     enabled: valid && !!dates.length && !!list.length,
     refetchInterval: 30000,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase.rpc('assignment_daily_activity', {
         p_dataset_id: datasetId, p_assignment: scope === 'all' ? undefined : scope,
-        p_from: from, p_to: to, p_timezone: zone,
+        p_from: from, p_to: to, p_timezone: activityTimeZone,
       }).abortSignal(signal)
       if (error) throw error
       return data
@@ -141,12 +139,12 @@ export function DailyActivity({ datasetId, scope, onScope }: {
               <option value="all">All assignments</option>
               {!!groups.size && <optgroup label="Bulk assignments">
                 {[...groups].map(([id, a]) => <option key={id} value={id}>
-                  {a.name} · Team · {localDate(new Date(a.created_at))} · {id.slice(0, 6)}
+                  {a.name} · Team · {activityDate(new Date(a.created_at))} · {id.slice(0, 6)}
                 </option>)}
               </optgroup>}
               <optgroup label="Individual assignments">
                 {list.map(a => <option key={a.id} value={a.id}>
-                  {a.name} · {name(a.assignee)} · {localDate(new Date(a.created_at))} · {a.id.slice(0, 6)}
+                  {a.name} · {name(a.assignee)} · {activityDate(new Date(a.created_at))} · {a.id.slice(0, 6)}
                 </option>)}
               </optgroup>
             </select>
@@ -171,7 +169,7 @@ export function DailyActivity({ datasetId, scope, onScope }: {
       </div>
       {!valid ? <p role="alert">Choose an assignment from this dataset.</p>
         : !dates.length ? <p role="alert">Choose a start and end date in order. The range can include up to 366 days.</p>
-        : <p className="text-sm">{from} – {to} · {zone} · Refreshes every 30 seconds</p>}
+        : <p className="text-sm">{from} – {to} · Vietnam time (UTC+7) · Refreshes every 30 seconds</p>}
     </div>
     {valid && !!dates.length && (query.isPending ? <Loading />
       : query.isError ? <Failure error={query.error} retry={query.refetch} />

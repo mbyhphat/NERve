@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { activityDates, offsetDay, summarizeActivity } from '../src/features/statistics/activityModel.ts'
+import { activityDate, activityDates, checkTime, offsetDay, summarizeActivity } from '../src/features/statistics/activityModel.ts'
+
+test('Activity dates and check times roll over at midnight in Vietnam', () => {
+  const before = '2026-12-31T16:59:59Z'
+  const midnight = '2026-12-31T17:00:00Z'
+  assert.equal(activityDate(new Date(before)), '2026-12-31')
+  assert.equal(checkTime(before), '23:59')
+  assert.equal(activityDate(new Date(midnight)), '2027-01-01')
+  assert.equal(checkTime(midnight), '00:00')
+})
 
 test('Activity calendar includes both boundaries and rejects invalid or oversized ranges', () => {
   assert.deepEqual(activityDates('2026-01-01', '2026-01-01'), ['2026-01-01'])
