@@ -1,4 +1,5 @@
 import { PGlite } from '@electric-sql/pglite'
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm'
 import { readdir, readFile } from 'node:fs/promises'
 
 const root = new URL('../../supabase/', import.meta.url)
@@ -9,8 +10,8 @@ export async function sqlFiles(directory) {
     .map(name => ({ name, url: new URL(name, dir) }))
 }
 
-export async function freshDatabase(t) {
-  const db = new PGlite()
+export async function freshDatabase(t, before = '') {
+  const db = new PGlite({ extensions: { pg_trgm } })
   t.after(() => db.close())
 
   // Only the roles and auth primitives are supplied by the hosting platform.
@@ -27,7 +28,8 @@ export async function freshDatabase(t) {
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
   `)
-  for (const { url } of await sqlFiles('migrations')) {
+  for (const { name, url } of await sqlFiles('migrations')) {
+    if (before && name >= before) break
     await db.exec(await readFile(url, 'utf8'))
   }
   return db

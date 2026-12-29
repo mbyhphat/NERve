@@ -58,6 +58,21 @@ begin
   assert not exists(select from label_values(run.dataset_id,'NAME'));
   assert open_sample(run.dataset_id) is null;
   assert quality_tasks(aa)->0->'source'->'annotations'='[]'::jsonb;
+  assert quality_task_page(aa,-1,'pending','#00001')->'rows' = jsonb_build_array(quality_tasks(aa)->0);
+  assert quality_task_page(aa,0,'pending','An')->'rows' = jsonb_build_array(quality_tasks(aa)->1);
+  assert quality_task_page(aa,-1,'checked','')->'rows'='[]'::jsonb;
+  begin
+    perform quality_task_page(ab,-1,'pending','');
+    raise exception 'read peer page';
+  exception when raise_exception then assert sqlerrm='not_allowed'; end;
+  begin
+    perform quality_previews(batch,ids);
+    raise exception 'read peer previews';
+  exception when raise_exception then assert sqlerrm='not_allowed'; end;
+  begin
+    perform quality_audit(batch);
+    raise exception 'read audit';
+  exception when raise_exception then assert sqlerrm='not_allowed'; end;
   begin
     perform quality_tasks(ab);
     raise exception 'read peer';
@@ -137,6 +152,13 @@ begin
   assert jsonb_array_length(quality_report(batch,-1,'agreement'))=2;
   assert jsonb_array_length(quality_report(batch,-1,'queue'))=2;
   assert jsonb_array_length(quality_report(batch,-1,'all'))=3;
+  assert quality_report(batch,0,'detail')->0=quality_report(batch)->0;
+  assert jsonb_array_length(quality_report(batch,-1,'index'))=2;
+  assert not (quality_report(batch,-1,'index')->0 ?| array['source_text','original','history','answers']);
+  assert jsonb_array_length(quality_report(batch,-1,'metrics')->0->'answers')=2;
+  assert jsonb_array_length(quality_previews(batch,ids)->0->'answers')=2;
+  -- The edit before the request cleared the dispute, even though a manager approved it.
+  assert quality_audit(batch) @> '{"samples":3,"requested":1,"reviewed":1,"resolved":0}'::jsonb;
   assert exists(select from samples where id=ids[1] and approved_by=manager_id);
   perform set_config('request.jwt.claim.sub',a::text,true);
   assert (quality_tasks(aa)->0->>'can_edit')::boolean is false;
@@ -156,6 +178,8 @@ begin
   assert result->>'state'='review' and result->>'disputed'='true';
   assert result->'current_sample'->>'version'='2' and result->>'source_version'='1';
   perform decide_quality(batch,ids[2],(result->>'version')::integer,'approve',edited);
+  assert quality_audit(batch) @> '{"reviewed":2,"resolved":1,"different":1}'::jsonb;
+  assert quality_audit(batch)->'reviewers'->(a::text) @> '{"submitted":2,"requests":1}'::jsonb;
   assert exists(select from samples where id=ids[2] and text='Anna' and version=3 and approved_by=admin_id);
   perform quality_access(project,manager_id,false);
   perform set_config('request.jwt.claim.sub',manager_id::text,true);

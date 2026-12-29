@@ -61,7 +61,8 @@ export function TaggedText({ text, tags, highlights, original }: {
   </article>
 }
 
-export function Comparison({ quality, row, rows, select, userId, labels, editable, busy, error, reset, resolve, apply, accept }: DecisionProps & {
+export function Comparison({ quality, row, rows, indices, select, userId, labels, editable, busy, error, reset, resolve, apply, accept }: DecisionProps & {
+  indices?: number[]
   row: Row; rows: Row[]; select: (index?: number) => void
 }) {
   const { item } = row
@@ -72,7 +73,8 @@ export function Comparison({ quality, row, rows, select, userId, labels, editabl
   const [revision, setRevision] = useState<number>()
   const panel = useRef<HTMLElement>(null)
   const answers = useRef<HTMLDivElement>(null)
-  const position = rows.indexOf(row)
+  const navigation = indices ?? rows.map(r => r.item.sample_index)
+  const position = navigation.indexOf(item.sample_index)
   const highlights = useMemo(() => comparisonHighlights({ text: item.text, tags: item.original }, row.groups),
     [item.text, item.original, row.groups])
   const versions = row.groups.map((g, i) => ({ ...g, highlights: highlights.options[i] }))
@@ -92,8 +94,8 @@ export function Comparison({ quality, row, rows, select, userId, labels, editabl
     [{ text: final.text, tags: final.annotations }],
   ) : undefined, [final, item])
 
-  function leave(next?: Row) {
-    if (!busy && (!dirty || window.confirm('Discard your unsaved decision?'))) select(next?.item.sample_index)
+  function leave(next?: number) {
+    if (!busy && (!dirty || window.confirm('Discard your unsaved decision?'))) select(next)
   }
 
   function answerButton(label: string, answer: Draft, source: string) {
@@ -113,12 +115,12 @@ export function Comparison({ quality, row, rows, select, userId, labels, editabl
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => leave()}><ArrowLeft />Back to list</Button>
       <h2 className="mr-auto">Sample {sampleNumber(item.sample_index)}</h2>
       <div className="flex items-center gap-3 text-sm">
-        <Button variant="outline" size="sm" disabled={busy || !position} onClick={() => leave(rows[position - 1])}>
+        <Button variant="outline" size="sm" disabled={busy || !position} onClick={() => leave(navigation[position - 1])}>
           <ChevronLeft />Previous
         </Button>
-        {position + 1} / {rows.length}
-        <Button variant="outline" size="sm" disabled={busy || position === rows.length - 1}
-          onClick={() => leave(rows[position + 1])}>Next<ChevronRight /></Button>
+        {position + 1} / {navigation.length}
+        <Button variant="outline" size="sm" disabled={busy || position === navigation.length - 1}
+          onClick={() => leave(navigation[position + 1])}>Next<ChevronRight /></Button>
       </div>
     </div>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-y py-3 text-sm">

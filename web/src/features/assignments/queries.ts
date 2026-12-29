@@ -13,6 +13,6 @@ export function useAssignments(refresh: boolean, enabled = true) {
       return data
     },
     staleTime: 0,
-    refetchInterval: refresh ? 30000 : false,
+    refetchInterval: refresh ? 60000 : false,
   })
 }

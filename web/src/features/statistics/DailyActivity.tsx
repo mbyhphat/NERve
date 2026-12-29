@@ -118,7 +118,7 @@ export function DailyActivity({ datasetId, scope, onScope }: {
   const query = useQuery({
     queryKey: ['statistics', datasetId, admin ? 'activity' : 'summary', scope, from, to, activityTimeZone],
     enabled: valid && !!dates.length && (!admin || !!list.length),
-    refetchInterval: 30000,
+    refetchInterval: 60000,
     queryFn: async ({ signal }) => {
       const range = { p_dataset_id: datasetId, p_from: from, p_to: to }
       const request = admin

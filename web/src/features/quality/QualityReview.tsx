@@ -13,7 +13,7 @@ import { useAssignmentMembers, useProjectMembers, useProjectLabels } from '../pr
 import { Comparison } from '../calibration/Comparison'
 import { report } from '../calibration/agreement'
 import { sampleNumber, type Draft } from '../review/model'
-import { refresh, useBatches, useQualityAccess, useReport, type Item, type Batch } from './api'
+import { refresh, useBatches, useQualityAccess, useReport, useQueue, useDetail, usePreviews, type Preview, type Item, type Batch } from './api'
 import { AgreementDashboard, AuditDashboard } from './Dashboard'
 
 export function QualityReview({ userId }: { userId: string }) {
@@ -42,8 +42,10 @@ export function QualityReview({ userId }: { userId: string }) {
           onClick={() => set({ view: v.toLowerCase(), batch: batch.id, dataset: dataset || '' })}>{v}</button>)}
       </div>
       {!!batch.orphaned.length && <Reassign batch={batch} />}
-      {!!batch.uncovered && <MissingManager key={batch.id} batch={batch} />}
-      <Contents key={batch.id+view} batch={batch} view={view} userId={userId} batches={list} />
+      {!!batch.uncovered && <MissingManager key={'manager-'+batch.id} batch={batch} />}
+      {view==='audit' ? <AuditDashboard batch={batch} /> : view==='agreement'
+        ? <Agreement key={batch.id} batch={batch} batches={list} />
+        : <Queue key={batch.id} batch={batch} userId={userId} />}
     </>}
   </>
 }
@@ -111,37 +113,38 @@ function Reassign({ batch }: { batch: Batch }) {
   </details>
 }
 
-function Contents({ batch, view, userId, batches }: { batch: Batch; view: string; userId: string; batches: Batch[] }) {
-  const query = useReport(batch.id, view==='audit' ? 'all' : view)
+function Agreement({ batch, batches }: { batch: Batch; batches: Batch[] }) {
+  const query = useReport(batch.id)
   if (query.error) return <Failure error={query.error} retry={query.refetch} />
   if (!query.data) return <Loading />
-  if (view==='agreement') return <AgreementDashboard batch={batch} items={query.data} batches={batches} />
-  if (view==='audit') return <AuditDashboard items={query.data} batch={batch} />
-  return <Queue batch={batch} userId={userId} items={query.data} />
+  return <AgreementDashboard batch={batch} items={query.data} batches={batches} />
 }
 
+type Status = Pick<Item, 'state'|'manager'|'audit'|'flagged'|'disputed'>
 const queues = {
-  Pending: (q: Item) => q.state==='review' || q.state==='resubmitted',
-  Disagreements: (q: Item) => q.disputed && q.state==='review',
-  'Random audit': (q: Item) => q.audit && !q.disputed && q.state==='review',
-  Flagged: (q: Item) => q.flagged && q.state==='review',
-  'Changes requested': (q: Item) => q.state==='revision',
-  Resubmitted: (q: Item) => q.state==='resubmitted',
-  Resolved: (q: Item) => q.state==='applied' && !!q.manager,
+  Pending: (q: Status) => q.state==='review' || q.state==='resubmitted',
+  Disagreements: (q: Status) => q.disputed && q.state==='review',
+  'Random audit': (q: Status) => q.audit && !q.disputed && q.state==='review',
+  Flagged: (q: Status) => q.flagged && q.state==='review',
+  'Changes requested': (q: Status) => q.state==='revision',
+  Resubmitted: (q: Status) => q.state==='resubmitted',
+  Resolved: (q: Status) => q.state==='applied' && !!q.manager,
 }
-function comparison(q: Item, hidden: boolean) {
+function comparison(q: Preview, hidden: boolean, detail?: Item) {
   const ids = q.reviewers.map((id,i) => hidden ? 'Rater ' + (i+1) : id)
   const answers = Object.fromEntries(q.answers.map(a => [ids[q.reviewers.indexOf(a.reviewer)], {
     annotations: a.body.annotations, edited_text: a.body.text, version: a.revision,
   }]))
   return report([{
     sample_index: q.sample_index, language: q.language, text: q.source_text, original: q.original,
-    answers, decision: q.decision?.annotations ?? null, decision_text: q.decision?.text ?? null,
-    decision_version: q.version, current_sample: q.current_sample ?? { text: q.source_text, annotations: q.original, version: q.source_version },
-    applied_version: q.state==='applied' ? q.applied_version : null, note: q.history.at(-1)?.details.note ?? null,
+    answers, decision: detail?.decision?.annotations ?? null, decision_text: detail?.decision?.text ?? null,
+    decision_version: detail?.version ?? 0, current_sample: detail?.current_sample ?? { text: q.source_text, annotations: q.original, version: q.source_version },
+    applied_version: detail?.state==='applied' ? detail.applied_version : null, note: detail?.history.at(-1)?.details.note ?? null,
   }], ids).rows[0]
 }
-function Queue({ batch, items, userId }: { batch: Batch; items: Item[]; userId: string }) {
+function Queue({ batch, userId }: { batch: Batch; userId: string }) {
+  const query = useQueue(batch.id)
+  const items = query.data ?? []
   const project = useProject()
   const labels = useProjectLabels(project.id)
   const [queue, choose] = useState<keyof typeof queues>('Pending')
@@ -155,20 +158,22 @@ function Queue({ batch, items, userId }: { batch: Batch; items: Item[]; userId: 
   const [issue, setIssue] = useState('')
   const [manager, setManager] = useState('')
   const [search, setSearch] = useState('')
-  const candidates = useMemo(() => items.filter(q => queues[queue](q) && (!reviewer || q.reviewers.includes(reviewer))
+  const candidates = items.filter(q => queues[queue](q) && (!reviewer || q.reviewers.includes(reviewer))
     && (!manager || q.manager===manager)
     && (!search || sampleNumber(q.sample_index).includes(search) || q.sample===search)
-    && (!label || q.original.some(t => t.label===label) || q.answers.some(a => a.body.annotations.some(t => t.label===label))))
-    .map(q => ({ q, row: comparison(q,hidden) })), [items,queue,reviewer,manager,label,search,hidden])
-  const matches = candidates.filter(({row}) => !issue || row.conflicts.includes(issue))
-  const filtered = matches.map(x=>x.q)
-  const rows = matches.map(x=>x.row)
+    && (!label || q.labels.includes(label)))
+  // Only the issue filter needs cross-review comparisons beyond the visible rows.
+  const previews = usePreviews(batch.id, candidates, !!issue)
+  const scores = useMemo(() => new Map(previews.data?.pages.flatMap(page =>
+    page.rows.map(x => [x.sample, comparison(x,false)] as const))), [previews.data])
+  const filtered = issue ? candidates.filter(x => scores.get(x.sample)?.conflicts.includes(issue)) : candidates
   const pos = filtered.findIndex(q => q.sample_index===index)
-  const q = filtered[pos]
+  const detail = useDetail(batch.id, filtered[pos])
+  const q = detail.data
   const decide = useMutation({
     mutationFn: async ({ action, body, note }: { action: string; body?: Draft; note: string }) => {
       const { error } = await supabase.rpc('decide_quality', {
-        p_batch: batch.id, p_sample: q.sample, p_version: q.version, p_action: action,
+        p_batch: batch.id, p_sample: q!.sample, p_version: q!.version, p_action: action,
         p_body: body && { text: body.text, annotations: body.annotations }, p_note: note,
         p_reviewers: action==='request' ? requested : [],
       })
@@ -186,15 +191,20 @@ function Queue({ batch, items, userId }: { batch: Batch; items: Item[]; userId: 
     change('')
   }
   const name = (id: string) => project.names.get(id) ?? id.slice(0,8)
-  const editable = q && queues.Pending(q) && !q.reviewers.includes(userId)
+  const editable = !!q && queues.Pending(q) && !q.reviewers.includes(userId)
     && (!batch.config.managers.length || batch.config.managers.includes(userId))
-  if (q) return <>
+  if (query.error) return <Failure error={query.error} retry={query.refetch} />
+  if (!query.data) return <Loading />
+  if (detail.error) return <Failure error={detail.error} retry={detail.refetch} />
+  if (pos>=0 && !q) return <Loading />
+  const row = q && comparison(q,hidden,q)
+  if (q && row) return <>
     <label><input type="checkbox" checked={hidden} onChange={() => hide(!hidden)} /> Hide reviewer names</label>
     {q.answers.filter(a => a.flag).map(a => <p key={a.reviewer+a.revision}>Flag · {a.flag}</p>)}
     {!editable && queues.Pending(q) && <p>An independent manager assigned to this batch must review this sample.</p>}
     {q.history.length>0 && <details><summary>Review history</summary>
       {q.history.map((h,i) => <p key={i}>{h.created_at} · {h.action} · {h.details.note}</p>)}</details>}
-    <Comparison key={q.sample+q.version} quality row={rows[pos]} rows={rows} select={open} labels={labels.data ?? []}
+    <Comparison key={q.sample+q.version} quality row={row} rows={[row]} indices={filtered.map(x=>x.sample_index)} select={open} labels={labels.data ?? []}
       userId={userId} editable={editable} busy={decide.isPending} reset={decide.reset}
       error={decide.error ? formatSupabaseError(decide.error) : ''}
       resolve={(_,body,note) => decide.mutate({ action:'save', body, note })}
@@ -231,13 +241,20 @@ function Queue({ batch, items, userId }: { batch: Batch; items: Item[]; userId: 
         <option value="">All labels</option>{labels.data?.map(l => <option key={l}>{l}</option>)}</select>
       <Button disabled={!filtered.length} onClick={() => open(filtered.find(x => !x.reviewers.includes(userId))?.sample_index ?? filtered[0].sample_index)}>Review next</Button>
     </div>
-    {!filtered.length && <p>No samples in this queue.</p>}
-    <section className="divide-y">{filtered.map((x,i) => <button key={x.sample} className="list-row w-full text-left"
-      onClick={() => open(x.sample_index)}>
-      <strong>{sampleNumber(x.sample_index)}</strong>
-      <span>{rows[i].conflicts.join(' · ') || (x.flagged ? 'Flagged' : x.audit ? 'Audit' : 'Agreement')}</span>
-      <span>{rows[i].agreement===null ? '—' : Math.round(rows[i].agreement!*100)+'%'}</span>
-      <span>{x.reviewers.includes(userId) ? 'Your submission' : x.state}</span>
-    </button>)}</section>
+    {previews.error && <Failure error={previews.error} retry={previews.refetch} />}
+    {previews.isPending && <Loading />}
+    {previews.isSuccess && !filtered.length && <p>No samples in this queue.</p>}
+    <section className="divide-y">{filtered.map(x => {
+      const score = scores.get(x.sample)
+      if (!score) return null
+      return <button key={x.sample} className="list-row w-full text-left" onClick={() => open(x.sample_index)}>
+        <strong>{sampleNumber(x.sample_index)}</strong>
+        <span>{score.conflicts.join(' · ') || (x.flagged ? 'Flagged' : x.audit ? 'Audit' : 'Agreement')}</span>
+        <span>{score.agreement===null ? '—' : Math.round(score.agreement*100)+'%'}</span>
+        <span>{x.reviewers.includes(userId) ? 'Your submission' : x.state}</span>
+      </button>
+    })}</section>
+    {previews.hasNextPage && <Button variant="outline" disabled={previews.isFetching}
+      onClick={() => void previews.fetchNextPage()}>Show more</Button>}
   </>
 }

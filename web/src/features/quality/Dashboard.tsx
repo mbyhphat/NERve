@@ -4,8 +4,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { isAdmin } from '../projects/access'
 import { useProject } from '../projects/useProject'
 import { sampleNumber } from '../review/model'
-import { useReport, type Batch, type Item } from './api'
-import { analyze, compare, type Intervals } from './metrics'
+import { useReport, useAudit, type Batch, type Item } from './api'
+import { Failure, Loading } from '@/components/layout/Feedback'
+import { analyze, type Intervals } from './metrics'
 
 function fmt(n?: number|null) { return n==null ? '—' : n.toFixed(3) }
 function Grid({ headers, rows }: { headers: string[]; rows: (string|number)[][] }) {
@@ -13,43 +14,26 @@ function Grid({ headers, rows }: { headers: string[]; rows: (string|number)[][] 
     <TableBody>{rows.map((row,i)=><TableRow key={i}>{row.map((v,j)=><TableCell key={j}>{v}</TableCell>)}</TableRow>)}</TableBody></Table>
 }
 
-export function AuditDashboard({ items, batch }: { items: Item[]; batch: Batch }) {
+export function AuditDashboard({ batch }: { batch: Batch }) {
   const { names }=useProject()
-  const audited=items.filter(q=>q.audit && !q.disputed && !q.flagged && q.manager && q.decision)
-  const sampled=items.filter(q=>q.audit && !q.disputed && !q.flagged)
-  const reviewed=items.filter(q=>q.manager)
-  const requested=items.filter(q=>q.history.some(h=>h.action==='request'))
-  const disputed=items.filter(q=>q.disputed)
-  const times=reviewed.flatMap(q=>q.ready_at && q.applied_at ? [(Date.parse(q.applied_at)-Date.parse(q.ready_at))/60000] : [])
+  const query=useAudit(batch.id)
+  if (query.error) return <Failure error={query.error} retry={query.refetch} />
+  if (!query.data) return <Loading />
+  const audit=query.data
   return <>
     <section className="panel padded">
       <h2>Quality audit</h2>
-      <p>{reviewed.length} manager decisions · {items.length} fully submitted samples · {requested.length} returned for revision</p>
-      <p>Disputes resolved {disputed.filter(q=>q.manager).length} / {disputed.length} · Mean time to approval {times.length ?
-        (times.reduce((a,b)=>a+b,0)/times.length).toFixed(1)+' min' : '—'}</p>
-      <p>Random audit coverage {sampled.length} / {items.filter(q=>!q.disputed && !q.flagged).length} eligible samples ·
-        {' '}{audited.length} audits approved · {reviewed.filter(q=>q.answers.some(a=>{
-          if (a.revision!==1) return false
-          const result=compare(a.body.annotations,q.decision!.annotations)
-          return q.decision!.text!==a.body.text || 2*result.strict!==result.total
-        })).length} decisions differ from at least one original submission</p>
+      <p>{audit.reviewed} manager decisions · {audit.samples} fully submitted samples · {audit.requested} returned for revision</p>
+      <p>Disputes resolved {audit.resolved} / {audit.disputed} · Mean time to approval {audit.minutes==null ? '—' : audit.minutes.toFixed(1)+' min'}</p>
+      <p>Random audit coverage {audit.sampled} / {audit.eligible} eligible samples ·
+        {' '}{audit.approved} audits approved · {audit.different} decisions differ from at least one original submission</p>
       <p>Pass rates compare initial answers with final decisions on random audits only. Flags and disputes are excluded.</p>
     </section>
     <Grid headers={['Reviewer','Submitted¹','Audited','Passed','Corrected','Pass rate','Revision requests','F1 vs decision']}
       rows={batch.participants.map(id=>{
-        const rows=audited.filter(q=>q.reviewers.includes(id))
-        let passed=0, matches=0, total=0
-        for (const q of rows) {
-          const body=q.answers.find(a=>a.reviewer===id && a.revision===1)!.body
-          if (body.text!==q.decision!.text) continue
-          const x=compare(body.annotations,q.decision!.annotations)
-          matches+=x.strict
-          total+=x.total
-          if (2*x.strict===x.total) passed++
-        }
-        return [names.get(id) ?? id.slice(0,8),items.filter(q=>q.reviewers.includes(id)).length,rows.length,passed,rows.length-passed,
-          rows.length ? fmt(passed/rows.length) : '—',requested.filter(q=>q.history.some(h=>h.action==='request' && h.details.reviewers?.includes(id))).length,
-          total ? fmt(2*matches/total) : '—']
+        const {submitted=0,audited=0,passed=0,requests=0,matches=0,total=0}=audit.reviewers[id] ?? {}
+        return [names.get(id) ?? id.slice(0,8),submitted,audited,passed,audited-passed,
+          audited ? fmt(passed/audited) : '—',requests,total ? fmt(2*matches/total) : '—']
       })} />
     <p>¹ Counts only samples with all submissions in. Decision F1 excludes different texts.</p>
   </>

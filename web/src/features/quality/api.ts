@@ -1,4 +1,4 @@
-import { useQuery, type QueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, type QueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase/client'
 import type { Config } from '../assignments/cross-distribution'
 import type { Annotation, Draft } from '../review/model'
@@ -36,26 +36,113 @@ export function useBatches(project: string, enabled = true) {
     return data as Batch[]
   }, refetchInterval: 60000 })
 }
+export type TaskPage = { rows: Task[]; pending: number; next?: number }
+export function useTasks(id: string, view: string, search: string) {
+  const queryKey = ['quality', 'tasks', id, view, search]
+  const query = useInfiniteQuery({
+    queryKey, initialPageParam: -1, gcTime: 0, refetchOnMount: 'always',
+    queryFn: async ({ pageParam, signal }): Promise<TaskPage> => {
+      const { data, error } = await supabase.rpc('quality_task_page', {
+        p_assignment: id, p_after: pageParam, p_view: view, p_search: search,
+      }).abortSignal(signal)
+      if (error) throw error
+      const { rows, pending } = data as TaskPage
+      return { rows: rows.slice(0, 50), pending, next: rows.length > 50 ? rows[49].sample_index : undefined }
+    },
+    getNextPageParam: page => page.next,
+  })
+  return { ...query, queryKey }
+}
+
+export type QueueEntry = Pick<Item, 'sample'|'sample_index'|'reviewers'|'manager'|'audit'|'disputed'|'flagged'|'state'|'version'> & { labels: string[] }
+export type Preview = Pick<Item, 'sample'|'sample_index'|'reviewers'|'source_text'|'original'|'language'|'source_version'> & {
+  answers: Pick<Answer, 'reviewer'|'revision'|'body'>[]
+}
+async function reportPage(id: string, scope: string, after: number, signal: AbortSignal) {
+  const { data, error } = await supabase.rpc('quality_report', {
+    p_batch: id, p_scope: scope, p_after: after,
+  }).abortSignal(signal)
+  if (error) throw error
+  return data
+}
+
+// Every submission, reassignment and decision advances the item's version.
+// Poll the authorized revision first, preserving the loaded report when nothing changed.
+function useBatchReport<T>(id: string, scope: string, load: (signal: AbortSignal) => Promise<T>) {
+  const queryKey = ['quality', 'report', id, scope]
+  return useQuery({ queryKey, gcTime: 0, refetchInterval: 60000,
+    queryFn: async ({ client, signal }) => {
+      const revision = await reportPage(id, 'revision', -1, signal)
+      const cached = client.getQueryData<{ revision: number; rows: T }>(queryKey)
+      if (cached && revision === cached.revision && !client.getQueryState(queryKey)?.isInvalidated) return cached
+      return { revision: revision as number, rows: await load(signal) }
+    },
+    select: result => result.rows,
+  })
+}
 async function pages<T extends { sample_index: number }>(id: string, scope: string, signal: AbortSignal) {
   const rows: T[] = []
   for (;;) {
-    const p_after = rows.at(-1)?.sample_index ?? -1
-    const { data, error } = await (scope === 'tasks'
-      ? supabase.rpc('quality_tasks', { p_assignment: id, p_after })
-      : supabase.rpc('quality_report', { p_batch: id, p_after, p_scope: scope })).abortSignal(signal)
-    if (error) throw error
-    const page = data as T[]
+    const page = await reportPage(id, scope, rows.at(-1)?.sample_index ?? -1, signal) as T[]
     rows.push(...page)
     if (page.length < 200) return rows
   }
 }
-export function useTasks(id: string) {
-  return useQuery({ queryKey: ['quality', 'tasks', id], queryFn: ({ signal }) => pages<Task>(id, 'tasks', signal),
-    gcTime: 0, refetchOnMount: 'always' })
+export function useReport(id: string) {
+  return useBatchReport(id, 'metrics', async signal => {
+    const items = await pages<Item>(id, 'metrics', signal)
+    // The metrics response omits fields identical to the immutable source.
+    return items.map(item => ({ ...item, answers: item.answers.map(answer => ({
+      ...answer, body: {
+        text: answer.body.text ?? item.source_text,
+        annotations: answer.body.annotations ?? item.original,
+      },
+    })) }))
+  })
 }
-export function useReport(id: string, scope = 'agreement') {
-  return useQuery({ queryKey: ['quality', 'report', id, scope], queryFn: ({ signal }) => pages<Item>(id, scope, signal),
-    gcTime: 0, refetchInterval: 60000 })
+type Audit = {
+  samples: number; reviewed: number; requested: number; disputed: number; resolved: number; minutes: number | null
+  eligible: number; sampled: number; approved: number; different: number
+  reviewers: Record<string, { submitted: number; audited: number; passed: number; matches: number; total: number; requests: number }>
+}
+export function useAudit(id: string) {
+  return useBatchReport(id, 'audit', async signal => {
+    const { data, error } = await supabase.rpc('quality_audit', { p_batch: id }).abortSignal(signal)
+    if (error) throw error
+    return data as Audit
+  })
+}
+export function useQueue(id: string) {
+  return useBatchReport(id, 'index', signal => pages<QueueEntry>(id, 'index', signal))
+}
+export function usePreviews(id: string, entries: QueueEntry[], all: boolean) {
+  return useInfiniteQuery({
+    queryKey: ['quality', 'previews', id, all, entries.map(e => [e.sample, e.version])], gcTime: 0,
+    initialPageParam: 0,
+    queryFn: async ({ signal, pageParam }) => {
+      const rows: Preview[] = []
+      const end = all ? entries.length : Math.min(pageParam + 50, entries.length)
+      for (let i = pageParam; i < end; i += 50) {
+        const { data, error } = await supabase.rpc('quality_previews', {
+          p_batch: id, p_samples: entries.slice(i, i+50).map(e => e.sample),
+        }).abortSignal(signal)
+        if (error) throw error
+        rows.push(...data as Preview[])
+      }
+      return { rows, next: end < entries.length ? end : undefined }
+    },
+    getNextPageParam: page => page.next,
+  })
+}
+export function useDetail(id: string, entry?: QueueEntry) {
+  return useQuery({
+    queryKey: ['quality', 'detail', id, entry?.sample, entry?.version], enabled: !!entry, gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const [item] = await reportPage(id, 'detail', entry!.sample_index, signal) as Item[]
+      if (!item || item.sample !== entry!.sample) throw new Error('This sample is no longer available.')
+      return item
+    },
+  })
 }
 export function refresh(client: QueryClient) {
   for (const prefix of ['quality', 'assignments', 'samples', 'statistics', 'bulk-assignment'])

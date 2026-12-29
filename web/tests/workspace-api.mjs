@@ -44,6 +44,9 @@ export async function installApi(page, t) {
       case 'reassign_quality': return scalar('select reassign_quality($1,$2,$3,$4,$5)',
         [body.p_batch,body.p_sample,body.p_version,body.p_from,body.p_to ?? null])
       case 'quality_tasks': return scalar('select quality_tasks($1,$2)', [body.p_assignment,body.p_after])
+      case 'quality_task_page': return scalar('select quality_task_page($1,$2,$3,$4)', [body.p_assignment,body.p_after,body.p_view,body.p_search])
+      case 'quality_previews': return scalar('select quality_previews($1,$2)', [body.p_batch,body.p_samples])
+      case 'quality_audit': return scalar('select quality_audit($1)', [body.p_batch])
       case 'quality_report': return scalar('select quality_report($1,$2,$3)', [body.p_batch,body.p_after,body.p_scope])
       case 'create_quality_batch': return scalar('select create_quality_batch($1,$2,$3,$4)',
         [body.p_dataset,body.p_name,JSON.stringify(body.p_config),JSON.stringify(body.p_plan)])
