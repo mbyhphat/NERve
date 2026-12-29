@@ -21,6 +21,9 @@ export function Results(props: DecisionProps & {
   const disputes = summary.rows.filter(row => row.groups.length > 1)
   const agreed = summary.rows.filter(row => state(row) === 'Agreed' && row.item.current_sample && row.item.applied_version == null)
   const unresolved = disputes.filter(row => !row.item.decision)
+  const resolved = disputes.length - unresolved.length
+  const applied = items.filter(item => item.applied_version != null).length
+  const pending = items.length - unresolved.length - applied
   const different = summary.rows.filter(r => r.different).length
   const source = tab === 'Disagreements' ? disputes : summary.rows
   const rows = source.filter(row => (!label || row.labels.includes(label)) &&
@@ -52,6 +55,19 @@ export function Results(props: DecisionProps & {
         <button key={t} aria-pressed={tab === t} onClick={() => changeTab(t)}>{t}</button>)}
     </div>
     {tab === 'Overview' ? <>
+      <section aria-label="Round progress" className="space-y-3">
+        <h2>Round progress</h2>
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <Metric title="Resolved" value={resolved + ' / ' + disputes.length}
+            detail={disputes.length ? percent(resolved / disputes.length) + ' of disagreements' : 'No disagreements'} />
+          <Metric title="Applied to dataset" value={applied + ' / ' + items.length} />
+          <Metric title="Pending application" value={pending + ' / ' + items.length} />
+          <Metric title="Overall completion" value={percent(items.length ? applied / items.length : null)} />
+        </div>
+        <p className="text-sm">Pending application includes agreed and resolved samples awaiting application.
+          Overall completion is the percentage of all samples applied to the dataset.</p>
+      </section>
+      <h2>Agreement</h2>
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
         <Metric title="Annotation agreement" value={percent(summary.annotation)}
           count={summary.rows.filter(r => r.agreement !== null).length} />
@@ -143,9 +159,10 @@ function percent(value: number | null) {
   return value === null ? '—' : Number((value * 100).toFixed(1)) + '%'
 }
 
-function Metric({ title, value, count }: { title: string; value: string; count?: number }) {
+function Metric({ title, value, count, detail }: { title: string; value: string; count?: number; detail?: string }) {
   return <div className="border-l-2 border-primary pl-4">
     <p>{title}</p><strong className="text-3xl">{value}</strong>
+    {detail && <p className="text-sm">{detail}</p>}
     {count !== undefined && <p className="text-sm">{count} {count === 1 ? 'sample' : 'samples'}</p>}
   </div>
 }
