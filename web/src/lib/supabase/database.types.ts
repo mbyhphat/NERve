@@ -579,6 +579,15 @@ export type Database = {
         Args: { p_dataset_id: string; p_ids: string[] }
         Returns: Database['public']['Functions']['list_samples']['Returns']
       }
+      search_id_samples: {
+        Args: {
+          p_dataset_id: string; p_ids: string[]; p_indices: number[]
+          p_status?: Database['public']['Enums']['review_status']
+          p_label?: string; p_value?: string; p_search?: string; p_reviewer?: string
+          p_assignment?: string; p_checked?: boolean
+        }
+        Returns: Database['public']['Functions']['list_samples']['Returns']
+      }
       list_value_samples: {
         Args: {
           p_dataset_id: string; p_label: string; p_value: string

@@ -251,7 +251,7 @@ export function SampleDialog(props: DialogProps) {
           <p className="text-sm mt-1">
             {sample.language}
             {review && versionChanged(ids?.versions, review.sample) &&
-              <strong className="text-destructive"> · File v{ids?.versions.get(review.sample.id)} · Current v{review.sample.version}</strong>}
+              <strong className="text-destructive"> · File v{ids?.versions?.get(review.sample.id)} · Current v{review.sample.version}</strong>}
             {reviewer && <> · Last reviewed by <ReviewerId id={reviewer} userId={userId} /></>}
           </p>
         </div>

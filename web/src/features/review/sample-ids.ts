@@ -1,5 +1,32 @@
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 
+export function parseIdSearch(input: string) {
+  const ids = new Set<string>()
+  const indices = new Set<number>()
+  let total = 0
+  for (const token of input.split(/[\s,;]+/).filter(Boolean)) {
+    if (uuid.test(token)) {
+      ids.add(token.toLowerCase())
+      total++
+    } else {
+      const range = /^#?(\d+)(?:-#?(\d+))?$/.exec(token)
+      if (!range) throw new Error('Use sample numbers, ranges (100-120) or full UUIDs.')
+      const first = Number(range[1])
+      const last = Number(range[2] ?? range[1])
+      if (first < 1 || last < first || last > 2147483648) {
+        throw new Error('Use numbers starting at 1 and ranges in ascending order.')
+      }
+      total += last - first + 1
+      if (total <= 10000) {
+        for (let n = first; n <= last; n++) indices.add(n - 1)
+      }
+    }
+    if (total > 10000) throw new Error('Search up to 10,000 IDs at a time.')
+  }
+  if (!total) throw new Error('Enter a sample number or UUID.')
+  return { ids: [...ids], indices: [...indices], duplicates: total - ids.size - indices.size }
+}
+
 // Extra CSV columns can contain quoted commas, double quotes or line breaks.
 function csvRows(text: string) {
   const field = /(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r\n?|\n|$)/y

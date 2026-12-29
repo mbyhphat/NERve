@@ -36,6 +36,12 @@ begin
   opened := public.open_sample(run.dataset_id,sid);
   tags := jsonb_build_array((opened->'annotations'->0) - array['origin','tagged_by','tagged_at']);
   perform public.save_sample(sid,(opened->>'lock_token')::uuid,1,'An',tags);
+  assert (select array_agg(sample_index order by sample_index) from public.search_id_samples(
+    run.dataset_id,array[sid],array[0,1,2],p_search=>'AN')) = array[1,2];
+  assert (select count(*) from public.search_id_samples(run.dataset_id,array[sid],array[0,1,2],
+    'completed','NAME','An',p_reviewer=>owner_id)) = 1;
+  assert not exists(select from public.search_id_samples(run.dataset_id,array[sid],array[2],
+    p_label=>'NAME',p_value=>'One'));
 
   foreach denied in array array[viewer,outsider] loop
     begin
@@ -65,6 +71,8 @@ begin
     perform set_config('request.jwt.claim.sub',denied::text,true);
     assert not exists(select from public.list_assignments(project) where id=second_id);
     assert not exists(select from public.list_assignment_samples(second_id,false,-1,false,10));
+    assert not exists(select from public.search_id_samples(run.dataset_id,'{}',array[2],
+      p_assignment=>second_id,p_checked=>false));
     begin
       perform public.create_assignment(run.dataset_id,'Bad',member);
       raise exception 'unauthorized assignment';
@@ -72,6 +80,8 @@ begin
   end loop;
   perform set_config('request.jwt.claim.sub',member::text,true);
   assert (select count(*) from public.list_assignments(project))=3;
+  assert (select array_agg(sample_index) from public.search_id_samples(run.dataset_id,'{}',array[0,1,2,3],
+    p_assignment=>aid,p_checked=>false)) = array[1];
   opened := public.open_sample(run.dataset_id,sid);
   token := (opened->>'lock_token')::uuid;
   begin
@@ -84,6 +94,10 @@ begin
   assert (select completed_by=owner_id and version=2 from public.samples where id=sid);
   assert not exists(select from public.list_assignment_samples(aid,false,-1,false,1));
   assert (select id from public.list_assignment_samples(aid,true,2,true,1))=sid;
+  assert not exists(select from public.search_id_samples(run.dataset_id,array[sid],'{}',
+    p_assignment=>aid,p_checked=>false));
+  assert (select id from public.search_id_samples(run.dataset_id,array[sid],'{}',
+    p_assignment=>aid,p_checked=>true))=sid;
 
   perform set_config('request.jwt.claim.sub',owner_id::text,true);
   perform public.manage_sample(sid,2,'approve');

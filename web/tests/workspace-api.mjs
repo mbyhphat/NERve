@@ -146,6 +146,12 @@ export async function installApi(page, t) {
         ])
       case 'list_id_samples':
         return rows('select * from list_id_samples($1,$2)', [body.p_dataset_id, body.p_ids])
+      case 'search_id_samples':
+        return rows('select * from search_id_samples($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [
+          body.p_dataset_id, body.p_ids, body.p_indices, body.p_status ?? null, body.p_label ?? null,
+          body.p_value ?? null, body.p_search ?? null, body.p_reviewer ?? null,
+          body.p_assignment ?? null, body.p_checked ?? null,
+        ])
       case 'list_samples':
         return rows('select * from list_samples($1,$2,$3,$4,$5,$6,$7)', [
           body.p_dataset_id, body.p_status ?? null, body.p_label ?? null, body.p_search ?? null,

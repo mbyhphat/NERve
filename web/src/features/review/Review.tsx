@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronsLeft, FileUp, FilterX, LockKeyhole, Search, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronsLeft, FileUp, FilterX, LockKeyhole, Search, UserRound, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Empty, Failure, Loading } from '@/components/layout/Feedback'
@@ -12,7 +12,8 @@ import { supabase } from '@/lib/supabase/client'
 import { sampleNumber, statuses, type Status } from './model'
 import { SampleDialog } from './SampleDialog'
 import { ReviewByIds } from './ReviewByIds'
-import { idSamples, versionChanged, type IdQueue } from './id-queue'
+import { idSamples, searchIds, versionChanged, type IdQueue } from './id-queue'
+import { parseIdSearch } from './sample-ids'
 import { assignmentSamples, useReviewSession, valueSamples, type AssignmentQueue, type ValueMatch } from './useReviewSession'
 
 const pageSize = 50
@@ -24,7 +25,6 @@ export function SampleList({ datasetId, userId, match, assignment, ids, selectId
   const project = useProject()
   const scoped = !!(match || assignment || ids)
   const viewer = project.role === 'viewer' || !!assignment && assignment.assignee !== userId
-  const session = useReviewSession(datasetId, viewer, match, assignment, ids)
   const labels = useProjectLabels(project.id)
   const [usage, setUsage] = useState(new Map<string, number>())
   const members = useProjectMembers(project.id, !scoped)
@@ -43,12 +43,29 @@ export function SampleList({ datasetId, userId, match, assignment, ids, selectId
   const [input, setInput] = useState('')
   const [label, setLabel] = useState('')
   const [reviewer, setReviewer] = useState('')
+  const [idInput, setIdInput] = useState('')
+  const [idError, setIdError] = useState('')
+  const [idSearch, setIdSearch] = useState<ReturnType<typeof parseIdSearch>>()
+  const scope = {
+    p_dataset_id: datasetId, p_status: status, p_label: match?.label ?? (label || undefined),
+    p_value: match?.value, p_search: search || undefined, p_reviewer: reviewer || undefined,
+    p_assignment: assignment?.id, p_checked: assignment?.checked,
+  }
+  const lookup = useQuery({
+    queryKey: ['samples', datasetId, 'id-search', scope, idSearch],
+    queryFn: idSearch ? ({ signal }) => searchIds(scope, idSearch, signal) : skipToken,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  })
+  const queue = ids ?? lookup.data
+  const session = useReviewSession(datasetId, viewer, match, assignment, queue)
   const query = useQuery({
-    queryKey: ['samples', datasetId, status, after, label, reviewer, search, match, assignment, ids?.key],
+    queryKey: ['samples', datasetId, status, after, label, reviewer, search, match, assignment, queue?.key, !!idSearch],
+    enabled: !idSearch || !!queue,
     staleTime: 0,
     refetchOnWindowFocus: !session.sample,
     queryFn: async ({ signal }) => {
-      if (ids) return idSamples(datasetId, ids, after, pageSize + 1, signal)
+      if (queue) return idSamples(datasetId, queue, after, pageSize + 1, signal)
       if (assignment) return assignmentSamples(assignment, after, pageSize + 1, signal)
       if (match) return valueSamples(datasetId, match, after, pageSize + 1, signal)
       const { data, error } = await supabase.rpc('list_samples', {
@@ -73,7 +90,7 @@ export function SampleList({ datasetId, userId, match, assignment, ids, selectId
 
   function pagination(compact = false) {
     const more = query.data && query.data.length > pageSize
-    if (after < 0 && !more) return null
+    if (idError || (after < 0 && !more)) return null
     return (
       <nav className="queue-pages" aria-label={compact ? 'Quick page navigation' : 'Sample pages'}>
         {(after < 0 || previous[0] === -1) &&
@@ -96,11 +113,53 @@ export function SampleList({ datasetId, userId, match, assignment, ids, selectId
     )
   }
 
+  function clearIds() {
+    setIdInput('')
+    setIdSearch(undefined)
+    setIdError('')
+  }
+
+  const idFilter = !ids && (
+    <form className="relative min-w-0 w-full sm:max-w-sm" onSubmit={event => {
+      event.preventDefault()
+      try {
+        setIdSearch(idInput.trim() ? parseIdSearch(idInput) : undefined)
+        setIdError('')
+        go()
+      } catch (error) {
+        setIdError((error as Error).message)
+      }
+    }}>
+      <Input aria-label="Search IDs" placeholder="Search IDs · #123, 4-8 or UUID" className={idInput ? 'pr-18' : 'pr-10'}
+        disabled={session.busy} autoComplete="off" spellCheck={false}
+        aria-invalid={!!idError} value={idInput} onChange={event => {
+          setIdInput(event.target.value)
+          setIdError('')
+          if (!event.target.value && idSearch) { clearIds(); go() }
+        }} onPaste={event => {
+          // Single-line inputs would otherwise concatenate spreadsheet rows.
+          const text = event.clipboardData.getData('text')
+          if (!/[\r\n\t]/.test(text)) return
+          event.preventDefault()
+          const { selectionStart, selectionEnd } = event.currentTarget
+          event.currentTarget.setRangeText(text.replace(/[\r\n\t]+/g, ', '), selectionStart!, selectionEnd!, 'end')
+          setIdInput(event.currentTarget.value)
+          setIdError('')
+        }} />
+      {idInput && <Button type="button" disabled={session.busy} size="icon-sm" variant="ghost" className="absolute top-1 right-10"
+        aria-label="Clear ID search" onClick={() => { clearIds(); go() }}><X /></Button>}
+      <Button type="submit" disabled={session.busy} size="icon" variant="ghost" className="absolute top-0.5 right-0.5" aria-label="Find samples by ID">
+        <Search />
+      </Button>
+    </form>
+  )
+
   const filters = scoped ? (
-    <div className="review-tools justify-between" ref={tools}>
+    <div className="review-tools flex-wrap justify-between" ref={tools}>
       <h2 className="min-w-0 wrap-anywhere whitespace-pre-wrap">
         {ids ? 'Matched samples' : match ? match.label + ' · ' + match.value : assignment?.checked ? 'Checked samples' : 'Samples to check'}
       </h2>
+      {idFilter}
       {pagination(true)}
     </div>
   ) : (
@@ -113,7 +172,7 @@ export function SampleList({ datasetId, userId, match, assignment, ids, selectId
           ))}
         </div>
         {selectIds && <Button variant="outline" disabled={session.busy} onClick={selectIds}><FileUp />Review by IDs</Button>}
-        {!viewer && <Button disabled={session.busy} onClick={() => session.start()}
+        {!viewer && !idSearch && !idError && <Button disabled={session.busy} onClick={() => session.start()}
           title="Open the next available pending sample in this dataset, regardless of filters">
           Next pending <ArrowRight />
         </Button>}
@@ -133,6 +192,7 @@ export function SampleList({ datasetId, userId, match, assignment, ids, selectId
             <Search />
           </Button>
         </form>
+        {idFilter}
         <div className="relative">
           <select aria-label="Filter by label" value={label} onChange={event => { setLabel(event.target.value); go() }}>
             <option value="">All labels</option>
@@ -151,8 +211,8 @@ export function SampleList({ datasetId, userId, match, assignment, ids, selectId
           </select>
           <ChevronDown size={16} />
         </div>
-        {(label || reviewer || search || status) && <Button variant="ghost" size="icon" title="Clear filters" aria-label="Clear filters" onClick={() => {
-          setInput(''); setSearch(''); setLabel(''); setReviewer(''); go('all')
+        {(label || reviewer || search || status || idSearch) && <Button variant="ghost" size="icon" title="Clear filters" aria-label="Clear filters" onClick={() => {
+          setInput(''); setSearch(''); setLabel(''); setReviewer(''); clearIds(); go('all')
         }}><FilterX /></Button>}
         {pagination(true)}
       </div>
@@ -162,11 +222,23 @@ export function SampleList({ datasetId, userId, match, assignment, ids, selectId
   return (
     <>
       {filters}
+      {!idError && lookup.data && <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <p role="status">{lookup.data.rows.length} of {lookup.data.rows.length + lookup.data.missing.length} samples found
+          {!!lookup.data.duplicates && <> · {lookup.data.duplicates} duplicate {lookup.data.duplicates === 1 ? 'ID' : 'IDs'} skipped</>}
+        </p>
+        {!!lookup.data.missing.length && <details>
+          <summary className="cursor-pointer text-destructive">{lookup.data.missing.length} not found in this list</summary>
+          <pre className="mt-2 max-h-40 overflow-auto">{lookup.data.missing.join('\n')}</pre>
+        </details>}
+      </div>}
       {(labels.isError || (!scoped && members.isError)) && <p role="alert">Some filters are unavailable. Refresh the workspace to retry.</p>}
       {!session.sample && session.error && <p role="alert" className="text-destructive">{session.error}</p>}
       {!session.sample && (session.notice || session.busy) &&
         <p role="status">{session.busy ? 'Opening sample…' : session.notice}</p>}
-      {query.isPending ? <Loading /> : query.isError ? <Failure error={query.error} retry={query.refetch} />
+      {idError ? <p role="alert" className="text-destructive">{idError}</p>
+        : lookup.isError ? <Failure error={lookup.error} retry={lookup.refetch} />
+        : query.isPending ? <Loading /> : query.isError ? <Failure error={query.error} retry={query.refetch} />
+        : !query.data.length && idSearch ? <p>{after >= 0 ? 'No more samples on this page.' : 'Check the IDs or clear the search.'}</p>
         : !query.data.length && assignment ? <p>{after >= 0 ? 'No more samples on this page.'
           : assignment.checked ? 'No samples checked yet.' : 'No samples left to check.'}</p>
         : !query.data.length ? <Empty title="No samples found">Try a different filter or dataset.</Empty>

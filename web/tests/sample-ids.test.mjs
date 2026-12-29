@@ -1,9 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseSampleIds } from '../src/features/review/sample-ids.ts'
+import { parseIdSearch, parseSampleIds } from '../src/features/review/sample-ids.ts'
 
 const a = 'abcdef01-1111-2222-3333-444444444444'
 const b = 'abcdef02-1111-2222-3333-444444444444'
+
+test('search by display numbers, inclusive ranges and UUIDs pasted from a spreadsheet', () => {
+  assert.deepEqual(parseIdSearch('#00001, 1 3-5\r\n#00004-#00006\t' + a + ';' + a.toUpperCase()), {
+    ids: [a], indices: [0, 2, 3, 4, 5], duplicates: 4,
+  })
+  assert.deepEqual(parseIdSearch('2147483648').indices, [2147483647])
+})
+
+test('reject invalid ID searches before expanding unbounded ranges', () => {
+  for (const input of [', ', '0', '1, #00000', '3-1', '2.5', '-3', 'abcdef01', '2147483649', '1-2147483648', '1-10000,2']) {
+    assert.throws(() => parseIdSearch(input))
+  }
+})
 
 test('read shuffled export rows or UUIDs, deduplicate and retain supplied versions', () => {
   const list = [b, { sample_id: a, sample_index: 3, version: 2, source_text: 'ignored' }, a.toUpperCase()]
