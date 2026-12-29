@@ -15,6 +15,7 @@ import { Assignments } from '@/features/assignments/Assignments'
 import { Activity } from '@/features/projects/Activity'
 import { NewProject } from '@/features/projects/NewProject'
 import { Settings } from '@/features/projects/Settings'
+import { QualityReview } from '@/features/quality/QualityReview'
 import { Statistics } from '@/features/statistics/Statistics'
 import { UniqueValues } from '@/features/statistics/UniqueValues'
 import { useProject } from '@/features/projects/useProject'
@@ -67,6 +68,7 @@ export default function Workspace({ userId, email }: { userId: string; email: st
         <Route path="review" element={<Review userId={userId} />} />
         <Route path="assignments" element={<Assignments userId={userId} />} />
         <Route path="values" element={<UniqueValues userId={userId} />} />
+        <Route path="quality" element={<QualityReview userId={userId} />} />
         <Route path="calibration" element={<Calibration userId={userId} />} />
         <Route element={<AdminOnly />}>
           <Route path="imports" element={<Activity kind="imports" />} />

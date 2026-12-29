@@ -110,7 +110,8 @@ export function Members({ userId }: { userId: string }) {
       if (error) throw error
     },
     onSuccess: async () => {
-      await Promise.all([client.invalidateQueries({ queryKey }), client.invalidateQueries({ queryKey: ['members', project.id] })])
+      await Promise.all([queryKey, ['members',project.id], ['assignment-members',project.id], ['quality-access',project.id], ['quality']]
+        .map(key => client.invalidateQueries({ queryKey: key })))
     },
   })
   if (team.isPending) return <Loading title="Loading members…" />

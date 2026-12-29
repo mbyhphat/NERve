@@ -99,6 +99,7 @@ function ExportPanel({ datasetId }: { datasetId: string }) {
           <h2>Download JSON</h2>
           <p>Each row includes the sample ID, original index and version alongside the text, language and tags.
             Keep these fields when splitting data for Review by IDs.</p>
+          {(selection === 'all' || selection === 'remaining') && <p>May include source data still awaiting quality review.</p>}
           {(selection === 'approved' || selection === 'new_approved') &&
             <p>Creating this batch marks its versions as exported, even if the download stops. Retry from export history.</p>}
           <Button disabled={!!progress} onClick={() => download('create')}><Download />Create &amp; download</Button>

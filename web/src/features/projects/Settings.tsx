@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { supabase } from '@/lib/supabase/client'
 import { formatSupabaseError } from '@/lib/supabase/errors'
 import { validLabel } from '../imports/training'
+import { ManagerSettings } from '../quality/ManagerSettings'
 import { Members } from './Members'
 import { projectPath } from './access'
 import { useProject } from './useProject'
@@ -65,6 +66,7 @@ export function Settings({ userId }: { userId: string }) {
         <p>Your role <strong className="capitalize text-foreground">{project.role}</strong></p>
       </section>
       <Members userId={userId} />
+      <ManagerSettings />
       <ProjectLabels projectId={project.id} />
     </>
   )

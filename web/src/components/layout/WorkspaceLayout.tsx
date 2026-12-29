@@ -5,6 +5,7 @@ import {
   ArrowDownToLine, ArrowUpFromLine, ChartColumn, ChevronDown, ClipboardList, Database,
   LayoutDashboard, ListFilter, Menu, Plus, X, ScanText, Settings2, UsersRound,
 } from 'lucide-react'
+import { useBatches, useQualityAccess } from '@/features/quality/api'
 import { SignOut } from '@/features/auth/SignOut'
 import { isAdmin, projectPath, type Project } from '@/features/projects/access'
 import { memberNameOptions } from '@/features/projects/queries'
@@ -39,6 +40,11 @@ export function WorkspaceLayout({ project, projects, email, userId }: {
   if (project.role !== 'viewer') links.push({
     path: 'assignments', label: isAdmin(project.role) ? 'Assignments' : 'My assignments', Icon: ClipboardList,
   })
+  const access = useQualityAccess(project.id)
+  const manager = isAdmin(project.role) || !!access.data?.includes(userId)
+  const batches = useBatches(project.id, manager)
+  const pending = batches.data?.reduce((n, b) => n + b.pending, 0)
+  if (manager) links.push({ path: 'quality', label: 'Quality Review' + (pending ? ' · ' + pending : ''), Icon: ScanText })
   const groups = [{ name: 'Workspace', links }]
   if (isAdmin(project.role)) groups.push({ name: 'Admin', links: admin })
 

@@ -97,6 +97,10 @@ export function Statistics() {
       <button aria-pressed={!scope} onClick={() => setParams({ dataset: id })}>Dataset overview</button>
       <button aria-pressed={!!scope} onClick={() => setParams({ dataset: id, activity: scope || 'all' })}>Daily activity</button>
     </div>
+    <div className="flex flex-wrap gap-4">
+      <Link className="text-link underline" to={'../quality?view=agreement&dataset=' + id}>Agreement</Link>
+      <Link className="text-link underline" to={'../quality?view=audit&dataset=' + id}>Quality audit</Link>
+    </div>
     {scope ? <DailyActivity datasetId={id} scope={scope}
       onScope={activity => setParams({ dataset: id, activity }, { replace: true })} /> : <Report datasetId={id} />}
   </>}</DatasetScope>

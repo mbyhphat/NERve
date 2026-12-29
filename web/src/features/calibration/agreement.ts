@@ -41,7 +41,7 @@ function ordered(tags: Annotation[]) {
 
 // Connected overlaps pair a resize or relabel with its source. A split/merge
 // counts as one correction, matched only if both before and after sets match.
-function regions(left: Annotation[], right: Annotation[]) {
+export function regions(left: Annotation[], right: Annotation[]) {
   const blocks: { a: Annotation[]; b: Annotation[]; end: number }[] = []
   const entries = [...left.map(tag => ({ tag, side: 'a' as const })), ...right.map(tag => ({ tag, side: 'b' as const }))]
   for (const { tag, side } of entries.sort((a, b) => a.tag.start - b.tag.start)) {
@@ -72,7 +72,7 @@ function corrections(original: Annotation[], answer: Annotation[]) {
   return { edits, counts }
 }
 
-function conflict(a: Annotation[], b: Annotation[]) {
+export function conflict(a: Annotation[], b: Annotation[]) {
   if (!a.length || !b.length) return 'Missing / extra'
   if (a.length > 1 || b.length > 1) return 'Split / merge'
   if (a[0].start === b[0].start && a[0].end === b[0].end) return 'Label'
@@ -92,7 +92,7 @@ function mean(values: (number | null)[]) {
   return valid.length ? valid.reduce((sum, v) => sum + v, 0) / valid.length : null
 }
 
-function valueMatches(left: Annotation[], right: Annotation[]) {
+export function valueMatches(left: Annotation[], right: Annotation[]) {
   const counts = new Map<string, number>()
   const identity = (tag: Annotation) => JSON.stringify([tag.label, tag.value])
   for (const tag of left) {

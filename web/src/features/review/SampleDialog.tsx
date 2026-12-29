@@ -49,6 +49,8 @@ const discard = 'Discard unsaved changes to this sample?'
 
 type CalibrationSession = {
   blind?: boolean
+  saveDraft?: (draft: Draft) => void
+  flag?: (draft: Draft, reason: string) => void
   original: Draft
   action: string
   notice: string
@@ -336,6 +338,12 @@ export function SampleDialog(props: DialogProps) {
             {copyStatus && <span role="status">{copyStatus}</span>}
             <Button variant="outline" disabled={busy} onClick={review?.session.reconnect}>Resume review</Button>
           </> : !preview && !showHistory && <>
+            {calibration?.saveDraft && <Button variant="outline" disabled={disabled}
+              onClick={() => calibration.saveDraft?.(draft)}>Save draft</Button>}
+            {calibration?.flag && <Button variant="outline" disabled={disabled} onClick={() => {
+              const reason = window.prompt('Flag and submit for manager review. Describe the label, boundary, text or guideline issue.')
+              if (reason?.trim()) calibration.flag?.(draft, reason.trim())
+            }}>Flag &amp; submit</Button>}
             <Button variant="outline" onClick={requestClose} disabled={busy}>Cancel</Button>
             {canStay && <Button variant="outline" onClick={() => review.session.complete(draft, 'stay')}
               disabled={disabled || (sample.review_status === 'completed' && !dirty)}

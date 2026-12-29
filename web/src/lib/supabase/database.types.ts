@@ -389,6 +389,23 @@ export type Database = {
     }
     Views: Record<never, never>
     Functions: {
+      quality_access: { Args: { p_project: string; p_reviewer?: string; p_enable?: boolean }; Returns: string[] }
+      create_quality_batch: { Args: { p_dataset: string; p_name: string; p_config: Json; p_plan: Json }; Returns: string }
+      reassign_quality: {
+        Args: { p_batch: string; p_sample: string; p_version: number; p_from: string; p_to?: string }
+        Returns: undefined
+      }
+      quality_tasks: { Args: { p_assignment: string; p_after?: number }; Returns: Json }
+      quality_batches: { Args: { p_project: string }; Returns: Json }
+      quality_report: { Args: { p_batch: string; p_after?: number; p_scope?: string }; Returns: Json }
+      submit_quality_task: {
+        Args: { p_assignment: string; p_sample: string; p_revision: number; p_body: Json; p_flag?: string; p_draft?: boolean }
+        Returns: undefined
+      }
+      decide_quality: {
+        Args: { p_batch: string; p_sample: string; p_version: number; p_action: string; p_body?: Json; p_note?: string; p_reviewers?: string[] }
+        Returns: undefined
+      }
       create_assignment: {
         Args: {
           p_dataset: string; p_name: string; p_assignee: string
@@ -414,7 +431,7 @@ export type Database = {
         Args: { p_project: string }
         Returns: {
           id: string; dataset_id: string; dataset: string; name: string
-          assignee: string; created_at: string; total: number; checked: number; bulk_id: string | null
+          assignee: string; created_at: string; total: number; checked: number; bulk_id: string | null; quality: boolean
         }[]
       }
       list_assignment_samples: {
@@ -673,7 +690,7 @@ export type Database = {
       }
     }
     Enums: {
-      export_selection: 'all' | 'completed' | 'approved' | 'new_approved' | 'remaining'
+      export_selection: 'qc_ready' | 'all' | 'completed' | 'approved' | 'new_approved' | 'remaining'
       project_role: 'owner' | 'admin' | 'reviewer' | 'viewer'
       review_status: 'pending' | 'completed'
     }

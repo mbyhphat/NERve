@@ -8,6 +8,7 @@ export type Batch = Database['public']['Tables']['export_batches']['Row']
 type Progress = (count: number, total: number) => void
 
 export const selections: Record<Selection, { title: string; description: string }> = {
+  qc_ready: { title: 'QC Ready', description: 'Completed samples with no outstanding checks and the latest QC decision applied.' },
   completed: { title: 'Completed', description: 'All completed samples, including those locked by an admin.' },
   all: { title: 'All samples', description: 'Pending and completed samples.' },
   approved: { title: 'Approved', description: 'All samples currently locked by an admin.' },

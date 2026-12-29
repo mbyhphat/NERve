@@ -10,6 +10,7 @@ import { key, type Row, type Item } from './agreement'
 import { comparisonHighlights } from './highlights'
 
 export type DecisionProps = {
+  quality?: boolean
   userId: string
   labels: string[]
   editable: boolean
@@ -23,7 +24,7 @@ export type DecisionProps = {
 
 type Highlights = ReturnType<typeof comparisonHighlights>['original']
 
-function TaggedText({ text, tags, highlights, original }: {
+export function TaggedText({ text, tags, highlights, original }: {
   text: string; tags: Annotation[]; highlights?: Highlights; original?: boolean
 }) {
   const sorted = [...tags].sort((a, b) => a.start - b.start)
@@ -60,7 +61,7 @@ function TaggedText({ text, tags, highlights, original }: {
   </article>
 }
 
-export function Comparison({ row, rows, select, userId, labels, editable, busy, error, reset, resolve, apply, accept }: DecisionProps & {
+export function Comparison({ quality, row, rows, select, userId, labels, editable, busy, error, reset, resolve, apply, accept }: DecisionProps & {
   row: Row; rows: Row[]; select: (index?: number) => void
 }) {
   const { item } = row
@@ -196,7 +197,7 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
               {revising ? <Button variant="outline" disabled={busy} onClick={() => {
                 reset()
                 setRevision(undefined)
-              }}>Cancel</Button> : editable && <Button variant="outline" disabled={busy || !choice} onClick={() => {
+              }}>Cancel</Button> : !quality && editable && <Button variant="outline" disabled={busy || !choice} onClick={() => {
                 if (!choice) return
                 const remaining = [...rows.slice(position + 1), ...rows.slice(0, position)]
                   .find(r => r.groups.length > 1 && !r.item.decision)
@@ -206,7 +207,7 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
             {editing && <SampleDialog userId={userId} labels={labels}
               sample={{ ...item, ...(choice ?? original), review_status: 'pending' }}
               calibration={{
-                action: 'Use edited version', notice: 'Calibration · final decision', original,
+                action: 'Use edited version', notice: quality ? 'Quality review' : 'Calibration · final decision', original,
                 error: '', busy, close: () => edit(false), move: () => {},
                 complete: ({ text, annotations }) => { choose({ text, annotations }); edit(false) },
               }} />}
@@ -235,7 +236,7 @@ export function Comparison({ row, rows, select, userId, labels, editable, busy, 
                 ') with this decision? This will complete the sample and lock the decision.')) return
               if (composing && choice) accept?.(item, choice, note)
               else apply(item)
-            }}><Check />{composing || (!editable && accept) ? 'Accept & Apply' : 'Apply to dataset'}</Button>
+            }}><Check />{quality ? 'Approve & next' : composing || (!editable && accept) ? 'Accept & Apply' : 'Apply to dataset'}</Button>
           </> : <p>Dataset sample unavailable.</p>}
         </div>}
       </section>

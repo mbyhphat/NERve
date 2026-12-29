@@ -2,6 +2,8 @@ export type Candidate = {
   id: string
   sample_index: number
   version: number
+  language?: string
+  labels?: string[]
   tag_count: number
   completed: boolean
   assigned_to: string[]

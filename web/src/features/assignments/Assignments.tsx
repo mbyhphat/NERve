@@ -8,6 +8,7 @@ import { isAdmin, projectPath } from '../projects/access'
 import { useAssignments } from './queries'
 import { useAssignmentMembers } from '../projects/queries'
 import { useProject } from '../projects/useProject'
+import { QualityTasks } from '../quality/QualityTasks'
 import { SampleList } from '../review/Review'
 import { formatCount, percent } from '../statistics/model'
 import { AssignmentForm } from './AssignmentForm'
@@ -67,8 +68,11 @@ export function Assignments({ userId }: { userId: string }) {
         <button aria-pressed={!checked} onClick={() => open(current.id)}>To check ({formatCount(current.total - current.checked)})</button>
         <button aria-pressed={checked} onClick={() => open(current.id, true)}>Checked ({formatCount(current.checked)})</button>
       </div>
-      <SampleList key={current.id + checked + project.role} datasetId={current.dataset_id} userId={userId}
-        assignment={{ id: current.id, assignee: current.assignee, checked }} />
+      {current.quality ? current.assignee === userId
+        ? <QualityTasks key={current.id + checked} id={current.id} userId={userId} checked={checked} />
+        : <p>Independent submissions are private during annotation.</p>
+        : <SampleList key={current.id + checked + project.role} datasetId={current.dataset_id} userId={userId}
+        assignment={{ id: current.id, assignee: current.assignee, checked }} />}
     </div> : id ? <Empty title="Assignment unavailable">Return to the list to choose an assignment.</Empty> : <>
       {admin && <div className="segmented" role="group" aria-label="Assignment scope">
         <button aria-pressed={!mine} onClick={() => setMine(false)}>Team assignments</button>
@@ -105,7 +109,9 @@ export function Assignments({ userId }: { userId: string }) {
                   <span>{percent(done, total)}% · {formatCount(done)} of {formatCount(total)} checked</span>
                 </div>
               </summary>
-              <div className="mt-3">{activity(first.dataset_id, key)}</div>
+              <div className="mt-3 flex flex-wrap gap-4">{activity(first.dataset_id, key)}
+                {first.quality && <Link className="text-sm text-link underline" to={projectPath(project.id,'quality')+'?batch='+key}>Quality review</Link>}
+              </div>
               <div className="mt-3 pl-4 border-l-2 divide-y">{items}</div>
             </details>
           })}

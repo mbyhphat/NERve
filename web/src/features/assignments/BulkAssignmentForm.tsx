@@ -14,6 +14,9 @@ import { parseSampleIds } from '../review/sample-ids'
 import { sampleNumber } from '../review/model'
 import { formatCount, percent } from '../statistics/model'
 import type { AssignmentProps } from './AssignmentForm'
+import { allocate, defaults, overlap } from './cross-distribution'
+import { QualitySettings } from './QualitySettings'
+import { useQualityAccess } from '../quality/api'
 import { distribute, equalCounts, shuffled, type Candidate } from './distribution'
 
 export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }: AssignmentProps) {
@@ -32,9 +35,18 @@ export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }:
   const [custom, setCustom] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
   const [amounts, setAmounts] = useState<Record<string, string>>({})
+  const [qc, setQc] = useState(() => ({ ...defaults, seed: crypto.getRandomValues(new Uint32Array(1))[0] }))
+  const access = useQualityAccess(project.id)
+  const quality = qc.cross || qc.audit
   const eligible = members.filter(m => m.role !== 'viewer')
   const team = eligible.filter(m => selected.includes(m.user_id))
 
+  const teamIds = team.map(m => m.user_id)
+  const config = { ...qc, k: qc.cross ? qc.k : 2, eligible: qc.cross ? qc.eligible.filter(id => teamIds.includes(id)) : [], balance }
+  function select(ids: string[]) {
+    setSelected(ids)
+    setQc({ ...qc, eligible: qc.eligible.filter(id => ids.includes(id)) })
+  }
   const preview = useQuery({
     queryKey: ['bulk-assignment', datasetId, byId, sampleIds, upload.revision],
     queryFn: datasetId && (!byId || sampleIds || upload.file) ? async ({ signal }) => {
@@ -51,25 +63,40 @@ export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }:
     } : skipToken,
     staleTime: Infinity, gcTime: 0, retry: false,
   })
-  const source = (shuffle ? preview.data?.random : preview.data?.rows) ?? []
-  const completed = source.filter(r => excludeCompleted && r.completed)
-  const assigned = source.filter(r => (!excludeCompleted || !r.completed) && excludeAssigned && r.assigned_to.length)
-  const available = source.filter(r => (!excludeCompleted || !r.completed) && (!excludeAssigned || !r.assigned_to.length))
-  const counts = custom ? team.map(m => Number(amounts[m.user_id] || 0)) : equalCounts(available.length, team.length)
-  const remaining = available.length - counts.reduce((sum, n) => sum + n, 0)
+  const source = (shuffle && !quality ? preview.data?.random : preview.data?.rows) ?? []
+  const completed = source.filter(r => (quality || excludeCompleted) && r.completed)
+  const assigned = source.filter(r => (!(quality || excludeCompleted) || !r.completed) && (quality || excludeAssigned) && r.assigned_to.length)
+  const available = source.filter(r => (!(quality || excludeCompleted) || !r.completed) && (!(quality || excludeAssigned) || !r.assigned_to.length))
+  const shared = overlap(available.length, config)
+  const tasks = available.length + shared * (config.k - 1)
+  const counts = custom ? team.map(m => Number(amounts[m.user_id] || 0)) : equalCounts(tasks, team.length)
+  const remaining = tasks - counts.reduce((sum, n) => sum + n, 0)
   const blanks = team.filter(m => !amounts[m.user_id])
   function fillRemaining() {
     const split = equalCounts(remaining, blanks.length)
     setAmounts({ ...amounts, ...Object.fromEntries(blanks.map((m, i) => [m.user_id, String(split[i])])) })
   }
-  const groups = distribute(available, counts, balance)
+  const result = quality ? allocate(available, teamIds, counts, config, balance) : undefined
+  const managers = eligible.filter(m => m.role !== 'reviewer' || access.data?.includes(m.user_id))
+  const invalidBlind = result?.plan.some(p => p.mode === 'Blind' &&
+    team.some(m => m.role !== 'reviewer' && p.reviewers.includes(m.user_id)))
+  const missing = result?.plan.some(p => !managers.some(m => (!qc.managers.length || qc.managers.includes(m.user_id))
+    && !p.reviewers.includes(m.user_id)))
+  const groups = result?.groups ?? distribute(available, counts, balance)
   const allocations = groups.flatMap((group, i) => group.map(({ id, version }) => ({ id, version, assignee: team[i].user_id })))
   const overlaps = allocations.length - new Set(allocations.map(a => a.id)).size
   const conflicts = groups.flatMap((group, i) => group.filter(r => r.assigned_to.includes(team[i].user_id)))
   const ready = preview.isSuccess && !preview.isFetching && !preview.data.missing.length &&
-    team.length >= 2 && groups.length === team.length && !conflicts.length && !overlaps
+    team.length >= 2 && groups.length === team.length && !conflicts.length && (quality ? !result?.error && !missing && !invalidBlind : !overlaps)
   const create = useMutation({
     mutationFn: async (name: string) => {
+      if (result) {
+        const { error } = await supabase.rpc('create_quality_batch', {
+          p_dataset: datasetId!, p_name: name, p_config: { ...config, shared }, p_plan: result.plan,
+        })
+        if (error) throw error
+        return
+      }
       const { error } = await supabase.rpc('create_bulk_assignment', {
         p_dataset: datasetId!, p_name: name, p_exclude_assigned: excludeAssigned, p_exclude_completed: excludeCompleted,
         p_allocations: allocations,
@@ -78,6 +105,7 @@ export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }:
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ['assignments', project.id] })
+      void client.invalidateQueries({ queryKey: ['quality'] })
       void navigate(projectPath(project.id, 'assignments') + '?dataset=' + datasetId)
     },
   })
@@ -143,22 +171,22 @@ export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }:
         </select>
       </label>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex gap-2 items-center"><input type="checkbox" checked={shuffle}
+        <label className="flex gap-2 items-center"><input type="checkbox" disabled={quality} checked={quality || shuffle}
           onChange={e => setShuffle(e.target.checked)} />Shuffle before splitting</label>
         <label className="flex gap-2 items-center"><input type="checkbox" checked={balance}
           onChange={e => setBalance(e.target.checked)} />Balance by tag count</label>
-        <label className="flex gap-2 items-center"><input type="checkbox" checked={excludeAssigned}
+        <label className="flex gap-2 items-center"><input type="checkbox" disabled={quality} checked={quality || excludeAssigned}
           onChange={e => setExcludeAssigned(e.target.checked)} />Exclude already assigned samples</label>
-        <label className="flex gap-2 items-center"><input type="checkbox" checked={excludeCompleted}
+        <label className="flex gap-2 items-center"><input type="checkbox" disabled={quality} checked={quality || excludeCompleted}
           onChange={e => setExcludeCompleted(e.target.checked)} />Exclude completed samples</label>
       </div>
       {balance && <p className="text-sm">Distribute samples with and without tags proportionally, then balance the number of tags per member.</p>}
-      {!excludeAssigned && <p className="text-sm">Samples awaiting another member’s check may be assigned again.</p>}
+      {!quality && !excludeAssigned && <p className="text-sm">Samples awaiting another member’s check may be assigned again.</p>}
       <div className="flex items-center justify-between flex-wrap gap-2 pt-2">
         <h2>Participants</h2>
         <label className="flex gap-2 items-center">
           <input type="checkbox" checked={!!eligible.length && team.length === eligible.length}
-            onChange={e => setSelected(e.target.checked ? eligible.map(m => m.user_id) : [])} />Select all
+            onChange={e => select(e.target.checked ? eligible.map(m => m.user_id) : [])} />Select all
         </label>
       </div>
       <Table aria-label="Assignment preview">
@@ -177,7 +205,7 @@ export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }:
             <TableCell className="whitespace-normal min-w-40">
               <label className="flex items-center gap-2 wrap-anywhere">
                 <input type="checkbox" checked={i >= 0} onChange={e =>
-                  setSelected(e.target.checked ? [...selected, id] : selected.filter(uid => uid !== id))} />
+                  select(e.target.checked ? [...selected, id] : selected.filter(uid => uid !== id))} />
                 {name}
               </label>
             </TableCell>
@@ -185,7 +213,7 @@ export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }:
               <Input type="number" min={1} max={available.length} required aria-label={'Samples for ' + name}
                 className="ml-auto h-8 w-24 text-right" value={amounts[id] ?? ''}
                 onChange={e => setAmounts({ ...amounts, [id]: e.target.value })} /> : formatCount(counts[i])}</TableCell>
-            <TableCell className="text-right">{i < 0 || !available.length ? '—' : percent(counts[i], available.length) + '%'}</TableCell>
+            <TableCell className="text-right">{i < 0 || !available.length ? '—' : percent(counts[i], tasks) + '%'}</TableCell>
             <TableCell className="text-right">{tagged ?? '—'}</TableCell>
             <TableCell className="text-right">{group ? group.length - tagged : '—'}</TableCell>
             <TableCell className="text-right">{group ? formatCount(group.reduce((n, r) => n + r.tag_count, 0)) : '—'}</TableCell>
@@ -195,13 +223,17 @@ export function BulkAssignmentForm({ members, initialDataset, sampleIds, open }:
       {custom && <Button type="button" variant="outline" disabled={!blanks.length || remaining < blanks.length}
         onClick={fillRemaining}>Distribute remaining equally</Button>}
     </fieldset>
+    <QualitySettings qc={qc} set={setQc} team={team} managers={managers} result={result}
+      counts={counts} total={available.length} tasks={tasks} shared={shared} busy={create.isPending} />
+    {invalidBlind && <p role="alert">Remove admins from the blind participant pool or choose Assisted mode.</p>}
+    {missing && <p role="alert">Some samples have no independent manager. Add one in Settings or adjust participants.</p>}
     {team.length < 2 && <p>Select at least two members.</p>}
     {preview.data && <div className="space-y-2 border-t pt-4">
-      <p className="font-medium">{formatCount(available.length)} available · {formatCount(available.length - remaining)} assigned
+      <p className="font-medium">{formatCount(available.length)} available · {formatCount(tasks - remaining)} assigned
         {' · '}{formatCount(Math.abs(remaining))} {remaining < 0 ? 'over limit' : 'unassigned'}
-        {!!groups.length && ' · ' + formatCount(overlaps) + ' overlaps within this group'}</p>
-      {(!available.length || available.length < team.length) && <p role="alert">Not enough available samples for this team.</p>}
-      {custom && !groups.length && <p>Enter a positive whole number for each member. The total must match available samples.</p>}
+        {!quality && !!groups.length && ' · ' + formatCount(overlaps) + ' overlaps within this group'}</p>
+      {(!available.length || tasks < team.length) && <p role="alert">Not enough available samples for this team.</p>}
+      {!quality && custom && !groups.length && <p>Enter a positive whole number for each member. The total must match available samples.</p>}
       {!!conflicts.length && <p role="alert" className="text-destructive">
         {conflicts.length} samples are already assigned to the same member. Exclude already assigned samples or change the split.
       </p>}
