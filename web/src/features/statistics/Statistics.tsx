@@ -11,6 +11,7 @@ import { ReviewerId } from '../review/ReviewerId'
 import { completionPercent, formatCount } from './model'
 import { useStatistics } from './queries'
 import { LabelDistribution } from './LabelDistribution'
+import { TextEditStatistics } from './TextEditStatistics'
 
 function DailyCompletions({ datasetId }: { datasetId: string }) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -85,6 +86,7 @@ function Report({ datasetId }: { datasetId: string }) {
           ))}</TableBody>
         </Table> : <p>No reviews recorded yet.</p>}
       </section>
+      {isAdmin(project.role) && <TextEditStatistics datasetId={datasetId} />}
       <LabelDistribution labels={stats.labels} />
     </>
   )

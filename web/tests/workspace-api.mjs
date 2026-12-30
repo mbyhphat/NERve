@@ -116,6 +116,11 @@ export async function installApi(page, t) {
       case 'daily_completions':
         return rows('select * from daily_completions($1,$2)', [body.p_dataset_id, body.p_timezone])
       case 'dataset_statistics': return scalar('select dataset_statistics($1)', [body.p_dataset_id])
+      case 'text_edit_statistics':
+        return rows('select * from text_edit_statistics($1,$2,$3)', [body.p_dataset_id, body.p_from ?? null, body.p_to ?? null])
+      case 'text_edit_history':
+        return rows('select * from text_edit_history($1,$2,$3,$4,$5)',
+          [body.p_dataset_id, body.p_reviewer, body.p_from ?? null, body.p_to ?? null, body.p_before ?? null])
       case 'label_values':
         return rows('select * from label_values($1,$2,$3,$4,$5)', [
           body.p_dataset_id, body.p_label, body.p_search ?? null, body.p_offset, body.p_limit,

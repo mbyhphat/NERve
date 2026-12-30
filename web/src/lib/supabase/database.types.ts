@@ -561,6 +561,14 @@ export type Database = {
         Args: { p_dataset_id: string; p_timezone: string }
         Returns: { day: string; completed: number }[]
       }
+      text_edit_statistics: {
+        Args: { p_dataset_id: string; p_from?: string; p_to?: string }
+        Returns: { reviewer: string; checked: number; text_edited: number; total_edits: number }[]
+      }
+      text_edit_history: {
+        Args: { p_dataset_id: string; p_reviewer: string; p_from?: string; p_to?: string; p_before?: number }
+        Returns: { event_id: number; sample_index: number; created_at: string; removed_text: string; added_text: string }[]
+      }
       dataset_statistics: {
         Args: {
           p_dataset_id: string
