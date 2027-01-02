@@ -12,7 +12,9 @@ import { sampleNumber, type Draft } from '../review/model'
 import { TaggedText } from '../calibration/Comparison'
 import { useTasks, type Task, type TaskPage } from './api'
 
-export function QualityTasks({ id, userId, checked }: { id: string; userId: string; checked: boolean }) {
+export function QualityTasks({ id, userId, checked, cancelled }: {
+  id: string; userId: string; checked: boolean; cancelled: boolean
+}) {
   const labels = useProjectLabels(useProject().id)
   const [item, set] = useState<Task>()
   const [filter, search] = useState('')
@@ -71,7 +73,7 @@ export function QualityTasks({ id, userId, checked }: { id: string; userId: stri
         <summary>{sampleNumber(r.sample_index)} · Your submission</summary>
         {r.draft && <TaggedText text={r.draft.text} tags={r.draft.annotations} />}
       </details>
-      {r.can_edit ? <Button size="sm" variant="outline" onClick={() => { submit.reset(); set(r) }}>Edit submission</Button>
+      {r.can_edit && !cancelled ? <Button size="sm" variant="outline" onClick={() => { submit.reset(); set(r) }}>Edit submission</Button>
         : <span className="text-sm text-muted-foreground">Read only</span>}
     </div> : <button className="list-row w-full text-left" key={r.id} onClick={() => { submit.reset(); set(r) }}>
       <strong>{sampleNumber(r.sample_index)}</strong><span className="truncate">{r.source.text.slice(0,160)}</span>

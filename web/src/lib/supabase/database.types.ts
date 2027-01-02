@@ -431,6 +431,10 @@ export type Database = {
         }
         Returns: string
       }
+      cancel_assignment: {
+        Args: { p_id: string; p_group?: boolean }
+        Returns: undefined
+      }
       delete_assignment: {
         Args: { p_id: string; p_group?: boolean }
         Returns: undefined
@@ -440,7 +444,7 @@ export type Database = {
         Returns: {
           id: string; dataset_id: string; dataset: string; name: string
           assignee: string; created_at: string; total: number; checked: number; bulk_id: string | null; quality: boolean
-          unstarted: boolean
+          unstarted: boolean; cancelled_at: string | null; released: number
         }[]
       }
       list_assignment_samples: {

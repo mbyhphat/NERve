@@ -90,8 +90,15 @@ begin
   exception when raise_exception then assert sqlerrm like 'Cannot delete%'; end;
   perform set_config('request.jwt.claim.sub',a::text,true);
   assert quality_tasks(aa)->0->'draft'=draft;
-  perform submit_quality_task(aa,ids[1],0,draft);
   perform submit_quality_task(aa,ids[2],0,draft);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  begin
+    perform cancel_assignment(batch,true);
+    raise exception 'discarded a private draft on cancellation';
+  exception when raise_exception then assert sqlerrm like 'Submit saved drafts%'; end;
+  perform set_config('request.jwt.claim.sub',a::text,true);
+  assert quality_tasks(aa)->0->'draft'=draft;
+  perform submit_quality_task(aa,ids[1],0,draft);
   checked_time:=quality_tasks(aa)->0->>'checked_at';
   assert (quality_tasks(aa)->0->>'can_edit')::boolean is true;
   perform submit_quality_task(aa,ids[1],1,edited,p_edit=>true);
@@ -199,5 +206,29 @@ begin
   perform set_config('request.jwt.claim.sub',manager_id::text,true);
   assert jsonb_array_length(quality_tasks(am))=2;
   assert quality_tasks(am)->0->>'draft' is null;
+  perform submit_quality_task(am,ids[1],0,draft);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  begin
+    perform cancel_assignment(am);
+    raise exception 'cancelled one quality assignment';
+  exception when raise_exception then assert sqlerrm like 'Quality assignments%'; end;
+  begin
+    perform cancel_assignment(batch,true);
+    raise exception 'lost a partial shared submission';
+  exception when raise_exception then assert sqlerrm like 'Finish partially%'; end;
+  select id into ab from list_assignments(project) where assignee=b;
+  perform set_config('request.jwt.claim.sub',b::text,true);
+  perform submit_quality_task(ab,ids[1],0,draft);
+  perform set_config('request.jwt.claim.sub',admin_id::text,true);
+  perform cancel_assignment(batch,true);
+  assert (select checked=1 and released=1 and cancelled_at is not null from list_assignments(project) where id=am);
+  assert jsonb_array_length(quality_report(batch,-1,'all')->0->'answers')=2;
+  assert create_assignment(run.dataset_id,'Released',b,p_sample_ids=>ids[2:2]) is not null;
+  perform set_config('request.jwt.claim.sub',manager_id::text,true);
+  assert jsonb_array_length(quality_tasks(am))=1;
+  begin
+    perform submit_quality_task(am,ids[1],1,edited,p_edit=>true);
+    raise exception 'changed a cancelled submission';
+  exception when raise_exception then assert sqlerrm='Assignment cancelled.'; end;
 end $$;
 rollback;

@@ -24,7 +24,7 @@ export function SampleList({ datasetId, userId, match, assignment, ids, selectId
 }) {
   const project = useProject()
   const scoped = !!(match || assignment || ids)
-  const viewer = project.role === 'viewer' || !!assignment && assignment.assignee !== userId
+  const viewer = project.role === 'viewer' || !!assignment && (assignment.cancelled || assignment.assignee !== userId)
   const labels = useProjectLabels(project.id)
   const [usage, setUsage] = useState(new Map<string, number>())
   const members = useProjectMembers(project.id, !scoped)

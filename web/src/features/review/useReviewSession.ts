@@ -8,7 +8,7 @@ import { parseSample, sampleNumber, saveArgs, type Draft, type Sample, type Summ
 
 type SampleRow = Pick<Summary, 'id' | 'approved_at'>
 export type ValueMatch = { label: string; value: string }
-export type AssignmentQueue = { id: string; assignee: string; checked: boolean }
+export type AssignmentQueue = { id: string; assignee: string; checked: boolean; cancelled: boolean }
 
 export async function assignmentSamples(queue: AssignmentQueue, cursor: number, limit: number,
   signal: AbortSignal, backward = false) {
